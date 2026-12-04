@@ -1,0 +1,625 @@
+---
+// ThermalViewer3D.astro - Realistic Commercial Tower with FLIR Thermal Overlay
+---
+<div class="viewer-container card-mobbin">
+  <div class="viewer-header">
+    <div class="viewer-title-group">
+      <h3>Thermal Digital Twin</h3>
+      <span class="badge-pill" style="background:#1a1a1a;color:#adadad;font-size:10px;">POST-SUNSET SCAN · 100% ENVELOPE</span>
+    </div>
+    <div class="viewer-controls">
+      <div class="segmented-control" id="viewerModeToggle">
+        <button class="segment-item active" data-mode="flir">FLIR</button>
+        <button class="segment-item" data-mode="rgb">RGB</button>
+        <button class="segment-item" data-mode="anomalies">Defects</button>
+      </div>
+      <button id="resetViewBtn" class="btn-pill-soft" title="Reset Camera">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+        </svg>
+        Reset
+      </button>
+    </div>
+  </div>
+
+  <div class="canvas-wrapper" id="canvasWrapper">
+    <canvas id="threeCanvas"></canvas>
+
+    <!-- FLIR Temperature Legend -->
+    <div class="thermal-scale-bar" id="thermalScale">
+      <span class="scale-temp">44°C</span>
+      <div class="scale-gradient"></div>
+      <span class="scale-temp">23°C</span>
+    </div>
+
+    <!-- Interaction hint -->
+    <div class="viewer-hint">Drag · Scroll to zoom · Click pins</div>
+
+    <!-- Anomaly floating card -->
+    <div id="pinFloatingCard" class="pin-floating-card">
+      <div class="card-tag" id="floatingCardCode">HOTSPOT-N79</div>
+      <h4 id="floatingCardTitle">North Window Seal</h4>
+      <div class="floating-metrics">
+        <div><span class="metric-label">Heat Gain</span><span id="floatingCardGain" class="metric-val">5.81 kW</span></div>
+        <div><span class="metric-label">Area</span><span id="floatingCardArea" class="metric-val">180 m²</span></div>
+        <div><span class="metric-label">ΔU</span><span id="floatingCardDeltaU" class="metric-val">1.7 W/m²K</span></div>
+        <div><span class="metric-label">Loss / yr</span><span id="floatingCardCost" class="metric-val">₹3.98L</span></div>
+      </div>
+      <button id="floatingInspectBtn" class="btn-primary" style="width:100%;margin-top:10px;padding:6px;font-size:12px;">
+        Inspect Retrofit →
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .viewer-container {
+    padding: 20px;
+    margin-bottom: 32px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .viewer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .viewer-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .viewer-title-group h3 { margin: 0; }
+
+  .viewer-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .canvas-wrapper {
+    position: relative;
+    width: 100%;
+    height: 560px;
+    background: radial-gradient(ellipse at 40% 20%, #1a2240 0%, #0c0e1a 100%);
+    border-radius: var(--rounded-sm);
+    overflow: hidden;
+    cursor: grab;
+  }
+
+  .canvas-wrapper:active { cursor: grabbing; }
+
+  #threeCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .thermal-scale-bar {
+    position: absolute;
+    right: 16px;
+    top: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    background: rgba(10,10,15,0.82);
+    backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    padding: 10px 8px;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .scale-temp {
+    color: #fff;
+    font-size: 10px;
+    font-family: var(--font-mono);
+  }
+
+  .scale-gradient {
+    width: 10px;
+    height: 110px;
+    border-radius: 3px;
+    background: linear-gradient(to bottom,
+      #ff00cc,
+      #ff1744,
+      #ff9100,
+      #ffea00,
+      #00e676,
+      #2979ff,
+      #1a1a4e
+    );
+  }
+
+  .viewer-hint {
+    position: absolute;
+    bottom: 14px;
+    left: 16px;
+    background: rgba(10,10,15,0.72);
+    backdrop-filter: blur(6px);
+    border-radius: var(--rounded-full);
+    padding: 5px 12px;
+    color: #8899aa;
+    font-size: 11px;
+    pointer-events: none;
+  }
+
+  .pin-floating-card {
+    position: absolute;
+    bottom: 16px;
+    right: 16px;
+    background: rgba(255,255,255,0.97);
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--rounded-sm);
+    padding: 14px;
+    width: 240px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    display: none;
+    z-index: 20;
+  }
+
+  .pin-floating-card.active {
+    display: block;
+    animation: floatIn 0.2s ease;
+  }
+
+  @keyframes floatIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .card-tag {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--color-accent);
+    letter-spacing: 0.05em;
+    margin-bottom: 4px;
+  }
+
+  .pin-floating-card h4 {
+    font-size: 13px;
+    margin: 0 0 10px;
+    color: var(--color-ink);
+  }
+
+  .floating-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 10px;
+    font-size: 11.5px;
+  }
+
+  .metric-label { display: block; color: #888; font-size: 10px; }
+  .metric-val   { display: block; color: var(--color-ink); font-weight: 600; font-family: var(--font-mono); font-size: 12px; }
+</style>
+
+<script>
+  import * as THREE from 'three';
+  import { INITIAL_ANOMALIES } from '../data/anomalies';
+
+  /* ─── State ─── */
+  let scene: THREE.Scene, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer;
+  let buildingGroup: THREE.Group, pinsGroup: THREE.Group;
+  let raycaster: THREE.Raycaster, mouse: THREE.Vector2;
+  let isDragging = false, prevMouse = { x: 0, y: 0 };
+  let currentMode: 'flir' | 'rgb' | 'anomalies' = 'flir';
+  let activeAnomalyId = 'ANOM-01';
+  const clock = new THREE.Clock();
+
+  const canvas  = document.getElementById('threeCanvas')  as HTMLCanvasElement;
+  const wrapper = document.getElementById('canvasWrapper') as HTMLElement;
+  const floatingCard = document.getElementById('pinFloatingCard') as HTMLElement;
+
+  /* ─── Materials ─── */
+  function concreteColor() {
+    return currentMode === 'flir' ? 0x1e1040 :
+           currentMode === 'rgb'  ? 0xa0b0c0 : 0x4a5568;
+  }
+
+  function glazingColor(floor: number, totalFloors: number) {
+    if (currentMode === 'rgb') return 0x7ab8d8;
+    if (currentMode === 'anomalies') return 0x0066ff;
+    // FLIR: vivid — deep violet at top → bright orange-red at bottom
+    const t = floor / totalFloors;
+    const r = Math.round(80  + t * 200);
+    const g = Math.round(20  + t * 45);
+    const b = Math.round(200 - t * 170);
+    return (r << 16) | (g << 8) | b;
+  }
+
+  /* ─── Build Realistic 10-Storey Commercial Tower ─── */
+  function buildBuildingModel() {
+    if (buildingGroup) scene.remove(buildingGroup);
+    buildingGroup = new THREE.Group();
+
+    const FLOORS     = 10;
+    const FH         = 1.0;    // floor height (units)
+    const TW         = 8.0;    // tower width  X
+    const TD         = 6.0;    // tower depth  Z
+    const GLASS_OP   = currentMode === 'flir' ? 0.95 : 0.78;
+
+    /* Ground plane */
+    const gndGeo = new THREE.CircleGeometry(18, 48);
+    const gndMat = new THREE.MeshStandardMaterial({ color: 0x0a0c12, roughness: 1 });
+    const gnd = new THREE.Mesh(gndGeo, gndMat);
+    gnd.rotation.x = -Math.PI / 2;
+    gnd.position.y = -0.01;
+    buildingGroup.add(gnd);
+
+    /* Podium / base (3-storey podium wider than tower) */
+    const podW = TW + 2.4, podD = TD + 2.0, podH = 0.65;
+    const podGeo = new THREE.BoxGeometry(podW, podH, podD);
+    const podMat = new THREE.MeshStandardMaterial({ color: concreteColor(), roughness: 0.7 });
+    const pod = new THREE.Mesh(podGeo, podMat);
+    pod.position.set(0, podH / 2, 0);
+    buildingGroup.add(pod);
+
+    // Podium curtain wall band
+    const podCwGeo = new THREE.BoxGeometry(podW - 0.4, podH * 0.6, 0.05);
+    const podCwMat = new THREE.MeshStandardMaterial({
+      color: glazingColor(0, FLOORS), transparent: true, opacity: GLASS_OP, roughness: 0.1, metalness: 0.6
+    });
+    ['north', 'south', 'east', 'west'].forEach((face, fi) => {
+      const cw = new THREE.Mesh(podCwGeo, podCwMat.clone());
+      if (fi === 0) { cw.geometry = new THREE.BoxGeometry(podW - 0.4, podH * 0.6, 0.05); cw.position.set(0, podH * 0.5, podD / 2 + 0.03); }
+      if (fi === 1) { cw.geometry = new THREE.BoxGeometry(podW - 0.4, podH * 0.6, 0.05); cw.position.set(0, podH * 0.5, -podD / 2 - 0.03); }
+      if (fi === 2) { cw.geometry = new THREE.BoxGeometry(0.05, podH * 0.6, podD - 0.4); cw.position.set(podW / 2 + 0.03, podH * 0.5, 0); }
+      if (fi === 3) { cw.geometry = new THREE.BoxGeometry(0.05, podH * 0.6, podD - 0.4); cw.position.set(-podW / 2 - 0.03, podH * 0.5, 0); }
+      buildingGroup.add(cw);
+    });
+
+    /* Structural concrete core (central service core, narrower) */
+    const coreW = TW * 0.32, coreD = TD * 0.30;
+    const coreGeo = new THREE.BoxGeometry(coreW, FLOORS * FH + 1.5, coreD);
+    const coreMat = new THREE.MeshStandardMaterial({ color: concreteColor(), roughness: 0.75 });
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    core.position.set(0, podH + FLOORS * FH / 2 + 0.75, 0);
+    buildingGroup.add(core);
+
+    /* Tower floors */
+    for (let i = 0; i < FLOORS; i++) {
+      const y0 = podH + i * FH;
+
+      // Concrete spandrel slab at each floor level
+      const slabGeo = new THREE.BoxGeometry(TW, 0.14, TD);
+      const slabMat = new THREE.MeshStandardMaterial({ color: concreteColor(), roughness: 0.65 });
+      const slab = new THREE.Mesh(slabGeo, slabMat);
+      slab.position.set(0, y0 + 0.07, 0);
+      buildingGroup.add(slab);
+
+      // Vision glass panels: North, South, East, West
+      const glassColor = glazingColor(i, FLOORS);
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: glassColor,
+        transparent: true,
+        opacity: currentMode === 'anomalies' ? 0.25 : GLASS_OP,
+        roughness: 0.04,
+        metalness: 0.65,
+        emissive: new THREE.Color(glassColor),
+        emissiveIntensity: currentMode === 'flir' ? 0.18 : 0.04,
+        side: THREE.FrontSide
+      });
+
+      // North & South vision glass (full width panels)
+      [[0, TD / 2 + 0.02], [Math.PI, -TD / 2 - 0.02]].forEach(([ry, z]) => {
+        const panGeo = new THREE.BoxGeometry(TW - 0.2, FH - 0.18, 0.06);
+        const pan = new THREE.Mesh(panGeo, glassMat.clone());
+        pan.position.set(0, y0 + FH / 2, z as number);
+        buildingGroup.add(pan);
+      });
+
+      // East & West vision glass (narrower)
+      [TD / 2 - 0.06, -TD / 2 + 0.06].forEach(z => {
+        const panGeo = new THREE.BoxGeometry(0.06, FH - 0.18, TD - 0.2);
+        const pan = new THREE.Mesh(panGeo, glassMat.clone());
+        pan.position.set((z > 0 ? TW / 2 + 0.03 : -TW / 2 - 0.03), y0 + FH / 2, 0);
+        buildingGroup.add(pan);
+      });
+
+      // Spandrel panel (horizontal band below slab, non-transparent)
+      const spGeo = new THREE.BoxGeometry(TW - 0.2, 0.2, 0.06);
+      const spMat = new THREE.MeshStandardMaterial({ color: concreteColor(), roughness: 0.6 });
+      [-1, 1].forEach(s => {
+        const sp = new THREE.Mesh(spGeo, spMat.clone());
+        sp.position.set(0, y0 + 0.1, s * (TD / 2 + 0.02));
+        buildingGroup.add(sp);
+      });
+
+      // Vertical aluminum mullions on North & South faces
+      const mullionW = 0.06, mullionMat = new THREE.MeshStandardMaterial({ color: 0x2a3040, metalness: 0.8, roughness: 0.2 });
+      for (let m = -3.5; m <= 3.5; m += 1.0) {
+        const mGeo = new THREE.BoxGeometry(mullionW, FH, mullionW);
+        [-1, 1].forEach(s => {
+          const mul = new THREE.Mesh(mGeo, mullionMat);
+          mul.position.set(m, y0 + FH / 2, s * (TD / 2 + 0.02));
+          buildingGroup.add(mul);
+        });
+      }
+    }
+
+    /* External stairwell / elevator core (north-west corner) */
+    const stairGeo = new THREE.BoxGeometry(1.4, FLOORS * FH + 0.8, 1.4);
+    const stairMat = new THREE.MeshStandardMaterial({ color: concreteColor(), roughness: 0.8 });
+    const stair = new THREE.Mesh(stairGeo, stairMat);
+    stair.position.set(-TW / 2 - 0.7, podH + FLOORS * FH / 2 + 0.4, TD / 2 + 0.7);
+    buildingGroup.add(stair);
+
+    // Stairwell glazing strips
+    for (let i = 0; i < FLOORS; i++) {
+      const sGeo = new THREE.BoxGeometry(0.3, 0.5, 0.04);
+      const sMat = new THREE.MeshStandardMaterial({ color: glazingColor(i, FLOORS), transparent: true, opacity: 0.7 });
+      const sg = new THREE.Mesh(sGeo, sMat);
+      sg.position.set(-TW / 2 - 0.7, podH + i * FH + 0.55, TD / 2 + 1.41);
+      buildingGroup.add(sg);
+    }
+
+    /* Mechanical penthouse (top 1.5 floors, setback) */
+    const phGeo = new THREE.BoxGeometry(TW * 0.7, 1.5, TD * 0.65);
+    const phMat = new THREE.MeshStandardMaterial({ color: concreteColor(), roughness: 0.6 });
+    const ph = new THREE.Mesh(phGeo, phMat);
+    ph.position.set(0, podH + FLOORS * FH + 0.75, 0);
+    buildingGroup.add(ph);
+
+    // Penthouse louvre strips
+    for (let li = 0; li < 6; li++) {
+      const louvGeo = new THREE.BoxGeometry(TW * 0.7, 0.06, 0.04);
+      const louvMat = new THREE.MeshStandardMaterial({ color: 0x333d4d, metalness: 0.7 });
+      const louv = new THREE.Mesh(louvGeo, louvMat);
+      louv.position.set(0, podH + FLOORS * FH + 0.3 + li * 0.22, TD * 0.33 + 0.02);
+      buildingGroup.add(louv);
+    }
+
+    /* Terrace parapet */
+    const terrH = podH + FLOORS * FH;
+    [[TW, 0.5, 0.15, 0, terrH + 0.25, TD / 2 + 0.08],
+     [TW, 0.5, 0.15, 0, terrH + 0.25, -TD / 2 - 0.08],
+     [0.15, 0.5, TD, TW / 2 + 0.08, terrH + 0.25, 0],
+     [0.15, 0.5, TD, -TW / 2 - 0.08, terrH + 0.25, 0]
+    ].forEach(([w, h, d, x, y, z]) => {
+      const pGeo = new THREE.BoxGeometry(w as number, h as number, d as number);
+      const pMat = new THREE.MeshStandardMaterial({ color: 0x475569 });
+      const par = new THREE.Mesh(pGeo, pMat);
+      par.position.set(x as number, y as number, z as number);
+      buildingGroup.add(par);
+    });
+
+    /* Rooftop HVAC units */
+    [[2, 0, 1], [-2, 0, -1], [0, 0, 1.5]].forEach(([x, , z]) => {
+      const hvacGeo = new THREE.BoxGeometry(1.0, 0.45, 0.75);
+      const hvacMat = new THREE.MeshStandardMaterial({ color: 0x607080, metalness: 0.5 });
+      const hvac = new THREE.Mesh(hvacGeo, hvacMat);
+      hvac.position.set(x, podH + FLOORS * FH + 2.3, z);
+      buildingGroup.add(hvac);
+    });
+
+    if (currentMode === 'flir') {
+      const hotPatchGeo = new THREE.BoxGeometry(3.5, 0.85, 0.04);
+      const hotPatchMat = new THREE.MeshBasicMaterial({ color: 0xff5500, transparent: true, opacity: 0.75 });
+      // North face floor 6 — window seal
+      const hp1 = new THREE.Mesh(hotPatchGeo, hotPatchMat);
+      hp1.position.set(-0.5, podH + 5.5 * FH + 0.45, TD / 2 + 0.07);
+      buildingGroup.add(hp1);
+      // South face floor 3 — roof membrane patch
+      const hp2Geo = new THREE.BoxGeometry(2.0, 0.6, 0.04);
+      const hp2Mat = new THREE.MeshBasicMaterial({ color: 0xff2200, transparent: true, opacity: 0.8 });
+      const hp2 = new THREE.Mesh(hp2Geo, hp2Mat);
+      hp2.position.set(1.5, podH + 3.2 * FH + 0.3, -TD / 2 - 0.07);
+      buildingGroup.add(hp2);
+      // East face terrace parapet
+      const hp3Geo = new THREE.BoxGeometry(0.04, 0.5, 2.2);
+      const hp3Mat = new THREE.MeshBasicMaterial({ color: 0xff8800, transparent: true, opacity: 0.7 });
+      const hp3 = new THREE.Mesh(hp3Geo, hp3Mat);
+      hp3.position.set(TW / 2 + 0.04, podH + FLOORS * FH + 0.25, 0.5);
+      buildingGroup.add(hp3);
+      // Add a warm point light at the main hotspot
+      const hotLight = new THREE.PointLight(0xff4400, 3.0, 6);
+      hotLight.position.set(-0.5, podH + 5.5 * FH + 0.45, TD / 2 + 1.2);
+      buildingGroup.add(hotLight);
+    }
+
+    scene.add(buildingGroup);
+  }
+
+  /* ─── Hotspot Pins ─── */
+  function buildHotspotPins() {
+    if (pinsGroup) scene.remove(pinsGroup);
+    pinsGroup = new THREE.Group();
+
+    INITIAL_ANOMALIES.forEach(anom => {
+      const g = new THREE.Group();
+      g.position.set(anom.model3D.x, anom.model3D.y, anom.model3D.z);
+      g.userData = { anomaly: anom };
+
+      const color = anom.severity === 'Critical' ? 0xff0033 :
+                    anom.severity === 'High'     ? 0xff5500 :
+                    anom.severity === 'Medium'   ? 0xffcc00 : 0x00ccff;
+
+      // Sphere head
+      const s = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28, 16, 16),
+        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2, roughness: 0.2 })
+      );
+      s.name = 'pinSphere';
+      g.add(s);
+
+      // Stem line
+      const stemGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.5, 8);
+      const stemMat = new THREE.MeshBasicMaterial({ color });
+      const stem = new THREE.Mesh(stemGeo, stemMat);
+      stem.position.y = -0.35;
+      g.add(stem);
+
+      // Halo ring
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.34, 0.48, 32),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+      );
+      ring.name = 'pinRing';
+      g.add(ring);
+
+      pinsGroup.add(g);
+    });
+
+    scene.add(pinsGroup);
+  }
+
+  /* ─── Floating Card ─── */
+  function showCard(anom: typeof INITIAL_ANOMALIES[0]) {
+    const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    set('floatingCardCode',   anom.code);
+    set('floatingCardTitle',  anom.title);
+    set('floatingCardGain',   `${anom.baseHeatGainKw} kW`);
+    set('floatingCardArea',   `${anom.areaM2} m²`);
+    set('floatingCardDeltaU', `${anom.deltaU} W/m²K`);
+    set('floatingCardCost',   `₹${(anom.annualSavingsInr / 100000).toFixed(2)}L`);
+    floatingCard?.classList.add('active');
+    window.dispatchEvent(new CustomEvent('anomalySelected', { detail: anom }));
+  }
+
+  /* ─── Init ─── */
+  function init() {
+    if (!canvas || !wrapper) return;
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0c0e1a);
+    scene.fog = new THREE.FogExp2(0x0c0e1a, 0.025);
+
+    const W = wrapper.clientWidth, H = wrapper.clientHeight;
+    camera = new THREE.PerspectiveCamera(42, W / H, 0.1, 200);
+    camera.position.set(18, 14, 20);
+    camera.lookAt(0, 6, 0);
+
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(W, H);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+
+    // Lighting — much brighter
+    scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+    const sun = new THREE.DirectionalLight(0xfff8ee, 2.2);
+    sun.position.set(25, 40, 20);
+    scene.add(sun);
+    const fill = new THREE.DirectionalLight(0x4488ff, 0.8);
+    fill.position.set(-20, 8, -15);
+    scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffffff, 0.6);
+    rim.position.set(0, -10, 25);
+    scene.add(rim);
+    const ground = new THREE.HemisphereLight(0x6688cc, 0x223344, 0.7);
+    scene.add(ground);
+
+    raycaster = new THREE.Raycaster();
+    mouse = new THREE.Vector2();
+
+    buildBuildingModel();
+    buildHotspotPins();
+    bindEvents();
+    tick();
+  }
+
+  /* ─── Events ─── */
+  function bindEvents() {
+    canvas.addEventListener('mousedown', e => { isDragging = true; prevMouse = { x: e.clientX, y: e.clientY }; });
+    window.addEventListener('mouseup', () => { isDragging = false; });
+
+    canvas.addEventListener('mousemove', e => {
+      if (!isDragging) return;
+      const dx = e.clientX - prevMouse.x, dy = e.clientY - prevMouse.y;
+      buildingGroup.rotation.y += dx * 0.006;
+      pinsGroup.rotation.y     += dx * 0.006;
+      camera.position.y = Math.max(3, Math.min(26, camera.position.y - dy * 0.04));
+      camera.lookAt(0, 6, 0);
+      prevMouse = { x: e.clientX, y: e.clientY };
+    });
+
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const d = camera.position.length() + e.deltaY * 0.012;
+      if (d > 7 && d < 55) camera.position.multiplyScalar(d / camera.position.length());
+    }, { passive: false });
+
+    canvas.addEventListener('click', e => {
+      const r = canvas.getBoundingClientRect();
+      mouse.x =  ((e.clientX - r.left) / canvas.clientWidth)  * 2 - 1;
+      mouse.y = -((e.clientY - r.top)  / canvas.clientHeight) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(pinsGroup.children, true);
+      if (hits.length > 0) {
+        const parent = hits[0].object.parent;
+        if (parent?.userData?.anomaly) { activeAnomalyId = parent.userData.anomaly.id; showCard(parent.userData.anomaly); }
+      }
+    });
+
+    document.getElementById('resetViewBtn')?.addEventListener('click', () => {
+      camera.position.set(18, 14, 20);
+      camera.lookAt(0, 6, 0);
+      buildingGroup.rotation.y = 0;
+      pinsGroup.rotation.y = 0;
+    });
+
+    document.querySelectorAll('#viewerModeToggle button').forEach(btn => {
+      btn.addEventListener('click', e => {
+        document.querySelectorAll('#viewerModeToggle button').forEach(b => b.classList.remove('active'));
+        (e.currentTarget as HTMLElement).classList.add('active');
+        currentMode = (e.currentTarget as HTMLElement).dataset.mode as any;
+        buildBuildingModel();
+        // Hide thermal scale in non-FLIR modes
+        const scale = document.getElementById('thermalScale');
+        if (scale) scale.style.opacity = currentMode === 'flir' ? '1' : '0.3';
+      });
+    });
+
+    document.getElementById('floatingInspectBtn')?.addEventListener('click', () => {
+      const anom = INITIAL_ANOMALIES.find(a => a.id === activeAnomalyId) || INITIAL_ANOMALIES[0];
+      window.dispatchEvent(new CustomEvent('openRetrofitModal', { detail: anom }));
+    });
+
+    window.addEventListener('selectAnomalyFromTable', (e: any) => {
+      activeAnomalyId = e.detail.id;
+      showCard(e.detail);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = wrapper.clientWidth / wrapper.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
+    });
+  }
+
+  /* ─── Animation loop ─── */
+  function tick() {
+    requestAnimationFrame(tick);
+    const t = clock.getElapsedTime();
+
+    // Pulse pin halos
+    pinsGroup?.children.forEach((pin, i) => {
+      const ring = pin.getObjectByName('pinRing');
+      if (ring) {
+        ring.lookAt(camera.position);
+        const s = 1 + 0.22 * Math.sin(t * 2.5 + i * 0.9);
+        ring.scale.set(s, s, 1);
+      }
+    });
+
+    // Slow idle rotation when not dragging
+    if (!isDragging) {
+      buildingGroup.rotation.y += 0.0005;
+      pinsGroup.rotation.y     += 0.0005;
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+</script>

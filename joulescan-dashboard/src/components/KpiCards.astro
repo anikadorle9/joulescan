@@ -1,0 +1,241 @@
+---
+// KpiCards.astro - Executive Metrics Cards (Mobbin Design System)
+---
+<section class="kpi-grid">
+  <!-- Card 1: Retrofit Capex -->
+  <div class="card-mobbin kpi-card">
+    <div class="kpi-header">
+      <span class="kpi-label">TOTAL RETROFIT COST</span>
+      <span class="badge-pill badge-low">VETTED CONTRACTORS</span>
+    </div>
+    <div class="kpi-value-row">
+      <span class="currency-symbol">₹</span>
+      <span id="kpiRetrofitCost" class="kpi-value text-mono">32.4</span>
+      <span class="kpi-unit">Lakhs</span>
+    </div>
+    <div class="kpi-meta">
+      <span class="text-muted">8 Anomaly fixes across 60,000 sq ft façade</span>
+    </div>
+  </div>
+
+  <!-- Card 2: Annual Energy Savings -->
+  <div class="card-mobbin kpi-card">
+    <div class="kpi-header">
+      <span class="kpi-label">ANNUAL ENERGY SAVINGS</span>
+      <span class="badge-pill badge-accent">MEASURED ROI</span>
+    </div>
+    <div class="kpi-value-row">
+      <span class="currency-symbol">₹</span>
+      <span id="kpiAnnualSavings" class="kpi-value text-mono">20.2</span>
+      <span class="kpi-unit">Lakhs / yr</span>
+    </div>
+    <div class="kpi-meta">
+      <span id="kpiKwhSaved" class="text-muted">~2,21,000 kWh avoided cooling draw</span>
+    </div>
+  </div>
+
+  <!-- Card 3: Simple Payback -->
+  <div class="card-mobbin kpi-card">
+    <div class="kpi-header">
+      <span class="kpi-label">SIMPLE PAYBACK PERIOD</span>
+      <span class="badge-pill badge-medium">GUARANTEED &lt;3 YRS</span>
+    </div>
+    <div class="kpi-value-row">
+      <span id="kpiPaybackMonths" class="kpi-value text-mono">19.2</span>
+      <span class="kpi-unit">Months</span>
+    </div>
+    <div class="kpi-meta">
+      <span class="text-muted">Crossover at 1.6 years (sub-3 yr hurdle met)</span>
+    </div>
+  </div>
+
+  <!-- Card 4: 5-Year Net Savings -->
+  <div class="card-featured-dark kpi-card">
+    <div class="kpi-header">
+      <span class="kpi-label" style="color: #adadad;">5-YEAR NET SAVINGS (NPV)</span>
+      <span class="badge-pill" style="background: rgba(0, 102, 255, 0.25); color: #60a5fa;">11% TARIFF ESC.</span>
+    </div>
+    <div class="kpi-value-row">
+      <span class="currency-symbol" style="color: #60a5fa;">₹</span>
+      <span id="kpiFiveYearSavings" class="kpi-value text-mono" style="color: #ffffff;">77.0</span>
+      <span class="kpi-unit" style="color: #adadad;">Lakhs Net</span>
+    </div>
+    <div class="kpi-meta">
+      <span style="color: #adadad;">Cumulative returns after ₹32.4L Capex recovery</span>
+    </div>
+  </div>
+</section>
+
+<!-- Regulatory Compliance Strip -->
+<div class="esg-compliance-strip">
+  <div class="esg-item">
+    <span class="esg-dot"></span>
+    <span class="esg-title">SEBI BRSR Core Scope 2 GHG Reduction:</span>
+    <strong id="kpiCo2Avoided" class="text-mono">216.5 Metric Tons CO₂e / yr</strong>
+  </div>
+  <div class="esg-item">
+    <span class="esg-dot"></span>
+    <span class="esg-title">Peak Thermal Load Reduction:</span>
+    <strong id="kpiPeakKw" class="text-mono">37.8 kW thermal</strong>
+  </div>
+  <div class="esg-item">
+    <span class="esg-dot"></span>
+    <span class="esg-title">PUE Improvement:</span>
+    <strong class="text-mono">Δ -0.14 PUE (Data Center / High-AC)</strong>
+  </div>
+</div>
+
+<style>
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .kpi-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 148px;
+    padding: 20px 22px;
+  }
+
+  .kpi-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .kpi-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    letter-spacing: 0.05em;
+  }
+
+  .kpi-value-row {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+
+  .currency-symbol {
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+
+  .kpi-value {
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    color: var(--color-ink);
+  }
+
+  .kpi-unit {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-muted);
+    margin-left: 4px;
+  }
+
+  .kpi-meta {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+
+  .esg-compliance-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    background-color: var(--color-canvas-soft);
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--rounded-sm);
+    padding: 12px 20px;
+    margin-bottom: 32px;
+    font-size: 12.5px;
+  }
+
+  .esg-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .esg-dot {
+    width: 6px;
+    height: 6px;
+    background-color: var(--color-accent);
+    border-radius: 50%;
+  }
+
+  .esg-title {
+    color: var(--color-text-muted);
+  }
+
+  @media (max-width: 1024px) {
+    .kpi-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .kpi-grid {
+      grid-template-columns: 1fr;
+    }
+    .esg-compliance-strip {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+</style>
+
+<script>
+  import { loadAIPredictions, scalePortfolio } from '../utils/aiLoader';
+
+  const L = 100000; // 1 Lakh
+
+  function updateCards(capex: number, savings: number, payback: number, npv5: number, co2e: number, peakKw: number) {
+    const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    set('kpiRetrofitCost',    (capex / L).toFixed(1));
+    set('kpiAnnualSavings',   (savings / L).toFixed(1));
+    set('kpiPaybackMonths',   payback.toFixed(1));
+    set('kpiFiveYearSavings', (npv5 / L).toFixed(1));
+    set('kpiCo2Avoided',      `${co2e.toFixed(1)} Metric Tons CO₂e / yr`);
+    set('kpiPeakKw',          `${peakKw.toFixed(1)} kW thermal`);
+  }
+
+  async function init() {
+    const ai = await loadAIPredictions();
+    if (!ai) return; // keep hardcoded fallback values
+
+    const p = ai.portfolio;
+    const peakKw = Object.values(ai.anomaly_predictions)
+      .reduce((sum, a) => sum + a.heatGainKw, 0);
+
+    updateCards(p.totalRetrofitCapexInr, p.annualSavingsInr,
+                p.simplePaybackMonths, p.npv5YrInr,
+                p.co2eReductionTPerYear, peakKw);
+
+    // Re-scale on building parameter changes
+    window.addEventListener('buildingParamChanged', (e: any) => {
+      const params = e.detail;
+      const scaled = scalePortfolio(ai.portfolio,
+        params.electricityTariff,
+        params.tariffEscalationRate,
+        params.facadeAreaSqFt);
+      updateCards(scaled.totalRetrofitCapexInr, scaled.annualSavingsInr,
+                  scaled.simplePaybackMonths, scaled.npv5YrInr,
+                  scaled.co2eReductionTPerYear,
+                  peakKw * (params.facadeAreaSqFt / 60000));
+    });
+  }
+
+  init();
+</script>

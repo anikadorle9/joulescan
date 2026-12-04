@@ -1,0 +1,216 @@
+---
+// ExportModal.astro - Clean Data Exporter for Python & Octave
+---
+<div id="exportModal" class="modal-overlay">
+  <div class="modal-content card-mobbin" style="max-width: 820px;">
+    <div class="modal-header">
+      <div class="modal-title-lockup">
+        <span class="badge-pill badge-accent">SCIENTIFIC COMPUTING EXPORT</span>
+        <h3>Export Underlying Simulation Data</h3>
+      </div>
+      <button id="closeExportModal" class="btn-pill-soft" aria-label="Close export modal">✕</button>
+    </div>
+
+    <!-- Tab Selector -->
+    <div class="segmented-control" id="exportTabGroup" style="margin-bottom: 16px;">
+      <button class="segment-item active" data-tab="json">Clean JSON</button>
+      <button class="segment-item" data-tab="csv">CSV Table</button>
+      <button class="segment-item" data-tab="python">Python (pandas / numpy)</button>
+      <button class="segment-item" data-tab="octave">GNU Octave / MATLAB</button>
+    </div>
+
+    <!-- Code Display Area -->
+    <div class="code-container">
+      <div class="code-header">
+        <span id="codeLangLabel" class="text-mono" style="font-size: 11px; color: #94a3b8;">JSON SCHEMA</span>
+        <div class="code-actions">
+          <button id="copyExportBtn" class="btn-pill-soft" style="padding: 4px 12px; font-size: 11px;">
+            Copy Code
+          </button>
+          <button id="downloadFileBtn" class="btn-primary" style="padding: 4px 14px; font-size: 11px;">
+            Download File
+          </button>
+        </div>
+      </div>
+      <pre class="export-pre"><code id="exportCodeBlock">Loading export data...</code></pre>
+    </div>
+
+    <div class="export-meta-note">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="12" y1="16" x2="12" y2="12"></line>
+        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+      </svg>
+      <span>Compatible with Python 3.10+, pandas, scipy, and GNU Octave 8.x / MATLAB R2024.</span>
+    </div>
+  </div>
+</div>
+
+<style>
+  .code-container {
+    background: #0f172a;
+    border-radius: var(--rounded-sm);
+    overflow: hidden;
+    margin-bottom: 16px;
+    border: 1px solid #334155;
+  }
+
+  .code-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 14px;
+    background: #1e293b;
+    border-bottom: 1px solid #334155;
+  }
+
+  .code-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .export-pre {
+    padding: 16px;
+    margin: 0;
+    max-height: 380px;
+    overflow-y: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.45;
+    color: #38bdf8;
+    background: transparent;
+  }
+
+  .export-meta-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--color-text-muted);
+  }
+</style>
+
+<script>
+  import { INITIAL_ANOMALIES } from '../data/anomalies';
+  import { DEFAULT_BUILDING_PARAMS, generatePythonScript, generateOctaveScript } from '../utils/engine';
+
+  let currentTab = 'json';
+  const modal = document.getElementById('exportModal');
+  const codeBlock = document.getElementById('exportCodeBlock');
+  const langLabel = document.getElementById('codeLangLabel');
+  const copyBtn = document.getElementById('copyExportBtn');
+  const downloadBtn = document.getElementById('downloadFileBtn');
+
+  function getExportContent(tab: string): { content: string; filename: string; mime: string; lang: string } {
+    if (tab === 'json') {
+      const data = {
+        metadata: {
+          venture: "JouleScan",
+          platform: "Layer 2 Retrofit Intelligence Dashboard",
+          export_date: new Date().toISOString(),
+          building: "IIT Bombay Research Park"
+        },
+        building_parameters: DEFAULT_BUILDING_PARAMS,
+        anomalies: INITIAL_ANOMALIES
+      };
+      return {
+        content: JSON.stringify(data, null, 2),
+        filename: "joulescan_anomalies_simulation.json",
+        mime: "application/json",
+        lang: "JSON (RFC 8259)"
+      };
+    } else if (tab === 'csv') {
+      const headers = [
+        "id", "code", "category", "severity", "orientation", "floor",
+        "lat", "lng", "area_m2", "u_spec", "u_degraded", "delta_u", "delta_t",
+        "heat_gain_kw", "annual_kwh_loss", "annual_cost_inr", "retrofit_product",
+        "retrofit_cost_inr", "payback_months"
+      ];
+      const rows = INITIAL_ANOMALIES.map(a => [
+        a.id, a.code, `"${a.category}"`, a.severity, a.facadeOrientation, `"${a.floorLevel}"`,
+        a.gps.lat, a.gps.lng, a.areaM2, a.specifiedU, a.degradedU, a.deltaU, a.deltaT,
+        a.baseHeatGainKw, a.annualSavingsKwh, a.annualSavingsInr, `"${a.retrofitProductName}"`,
+        a.retrofitCostInr, a.simplePaybackMonths
+      ]);
+      const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      return {
+        content: csv,
+        filename: "joulescan_anomalies.csv",
+        mime: "text/csv",
+        lang: "CSV (Comma-Separated Values)"
+      };
+    } else if (tab === 'python') {
+      const py = generatePythonScript(DEFAULT_BUILDING_PARAMS, INITIAL_ANOMALIES);
+      return {
+        content: py,
+        filename: "joulescan_simulation.py",
+        mime: "text/x-python",
+        lang: "PYTHON 3.x (pandas/numpy)"
+      };
+    } else {
+      const oct = generateOctaveScript(DEFAULT_BUILDING_PARAMS, INITIAL_ANOMALIES);
+      return {
+        content: oct,
+        filename: "joulescan_simulation.m",
+        mime: "text/plain",
+        lang: "GNU OCTAVE / MATLAB (.m)"
+      };
+    }
+  }
+
+  function updateCodeView() {
+    const data = getExportContent(currentTab);
+    if (codeBlock) codeBlock.textContent = data.content;
+    if (langLabel) langLabel.textContent = data.lang;
+  }
+
+  // Tabs
+  const tabButtons = document.querySelectorAll('#exportTabGroup button');
+  tabButtons.forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      tabButtons.forEach(b => b.classList.remove('active'));
+      (e.currentTarget as HTMLElement).classList.add('active');
+      currentTab = (e.currentTarget as HTMLElement).getAttribute('data-tab') || 'json';
+      updateCodeView();
+    });
+  });
+
+  // Copy button
+  copyBtn?.addEventListener('click', () => {
+    const data = getExportContent(currentTab);
+    navigator.clipboard.writeText(data.content).then(() => {
+      if (copyBtn) {
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => { copyBtn.textContent = 'Copy Code'; }, 2000);
+      }
+    });
+  });
+
+  // Download button
+  downloadBtn?.addEventListener('click', () => {
+    const data = getExportContent(currentTab);
+    const blob = new Blob([data.content], { type: data.mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = data.filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  });
+
+  // Open & Close
+  document.getElementById('openExportBtn')?.addEventListener('click', () => {
+    updateCodeView();
+    modal?.classList.add('open');
+  });
+
+  document.getElementById('closeExportModal')?.addEventListener('click', () => {
+    modal?.classList.remove('open');
+  });
+
+  modal?.addEventListener('click', (e) => {
+    if (e.target === modal) modal.classList.remove('open');
+  });
+</script>

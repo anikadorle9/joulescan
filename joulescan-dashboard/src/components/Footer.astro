@@ -1,0 +1,139 @@
+---
+// Footer.astro - Inverted Polarity Near-Black Mobbin Footer
+---
+<footer class="mobbin-footer">
+  <div class="footer-inner">
+    <div class="footer-top-grid">
+      <div class="footer-col-brand">
+        <div class="footer-brand-lockup">
+          <div class="footer-squircle">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="#0066ff" stroke="#0066ff"/>
+            </svg>
+          </div>
+          <div>
+            <h3 style="color: #ffffff; font-size: 18px;">JouleScan</h3>
+            <span style="color: #707070; font-size: 12px;">Your Joules, Our Responsibility</span>
+          </div>
+        </div>
+        <p style="color: #adadad; font-size: 13px; line-height: 1.5; margin-top: 14px; max-width: 320px;">
+          Layer 2 Retrofit Intelligence Dashboard: Automated aerial thermography diagnosis, physics-to-rupee loss quantification, and turnkey contractor execution for Indian commercial buildings.
+        </p>
+      </div>
+
+      <div class="footer-col">
+        <h4 style="color: #ffffff; font-size: 13px; margin-bottom: 12px; letter-spacing: 0.05em; text-transform: uppercase;">
+          Scientific Engine
+        </h4>
+        <ul class="footer-links">
+          <li><span class="text-faint">Physics Model:</span> <span style="color: #ffffff;">Q = U × A × ΔT</span></li>
+          <li><span class="text-faint">Anomaly Types:</span> <span style="color: #ffffff;">7 AI ML Classes</span></li>
+          <li><span class="text-faint">Product Database:</span> <span style="color: #ffffff;">38 Indian Retrofits</span></li>
+          <li><span class="text-faint">Compliance:</span> <span style="color: #ffffff;">SEBI BRSR Core / ECBC</span></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4 style="color: #ffffff; font-size: 13px; margin-bottom: 12px; letter-spacing: 0.05em; text-transform: uppercase;">
+          Venture Details
+        </h4>
+        <ul class="footer-links">
+          <li><span class="text-faint">Course:</span> <span style="color: #ffffff;">ENT 602 / ENT 603 (I2E)</span></li>
+          <li><span class="text-faint">Institution:</span> <span style="color: #ffffff;">IIT Bombay</span></li>
+          <li><span class="text-faint">Team:</span> <span style="color: #ffffff;">Team 26 · JouleScan</span></li>
+          <li><span class="text-faint">Status:</span> <span style="color: #10b981;">● Field Pilot Ready</span></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4 style="color: #ffffff; font-size: 13px; margin-bottom: 12px; letter-spacing: 0.05em; text-transform: uppercase;">
+          Export Utilities
+        </h4>
+        <ul class="footer-links">
+          <li><a href="#export" id="footerExportJson" style="color: #adadad; text-decoration: none;">JSON Schema Export ↗</a></li>
+          <li><a href="#export" id="footerExportCsv" style="color: #adadad; text-decoration: none;">CSV Table Export ↗</a></li>
+          <li><a href="#export" id="footerExportPy" style="color: #adadad; text-decoration: none;">Python NumPy Matrix ↗</a></li>
+          <li><a href="#export" id="footerExportOct" style="color: #adadad; text-decoration: none;">GNU Octave Script ↗</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom-bar">
+      <span style="color: #707070; font-size: 12px;">
+        © 2026 JouleScan Technologies Pvt. Ltd. Confidential Academic Venture Simulation · IIT Bombay.
+      </span>
+      <span style="color: #0066ff; font-size: 12px; font-weight: 600;">
+        Every Joule is Counted.
+      </span>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .footer-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+  }
+
+  .footer-top-grid {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr 1fr;
+    gap: 36px;
+    padding-bottom: 40px;
+    border-bottom: 1px solid #262626;
+  }
+
+  .footer-brand-lockup {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .footer-squircle {
+    width: 40px;
+    height: 40px;
+    background: #262626;
+    border-radius: 30%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .footer-links {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .footer-bottom-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 24px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  @media (max-width: 900px) {
+    .footer-top-grid {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .footer-top-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  ['footerExportJson', 'footerExportCsv', 'footerExportPy', 'footerExportOct'].forEach(id => {
+    document.getElementById(id)?.addEventListener('click', (e) => {
+      e.preventDefault();
+      document.getElementById('openExportBtn')?.click();
+    });
+  });
+</script>

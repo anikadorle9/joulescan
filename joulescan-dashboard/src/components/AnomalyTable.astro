@@ -1,0 +1,313 @@
+---
+// AnomalyTable.astro - Simulated ML Anomaly Classification & Physics Calculations
+import { INITIAL_ANOMALIES } from '../data/anomalies';
+---
+<section class="anomalies-section card-mobbin">
+  <div class="table-header">
+    <div class="header-left">
+      <div class="title-with-badge">
+        <h3>AI Radiometric Anomaly Classification & Physics Loss</h3>
+        <span class="badge-pill badge-accent">8 HOTSPOTS · 7 DEFECT CLASSES</span>
+      </div>
+      <p class="text-muted">
+        Core physics calculation <code class="formula-chip text-mono">Q = ΔU × A × ΔT</code> converts degraded U-values into quantified thermal load and annual Rupee cost.
+      </p>
+    </div>
+
+    <!-- Severity Filter Segmented Control -->
+    <div class="segmented-control" id="severityFilter">
+      <button class="segment-item active" data-filter="all">All (8)</button>
+      <button class="segment-item" data-filter="Critical">Critical (4)</button>
+      <button class="segment-item" data-filter="High">High (2)</button>
+      <button class="segment-item" data-filter="Medium">Medium (1)</button>
+      <button class="segment-item" data-filter="Low">Low (1)</button>
+    </div>
+  </div>
+
+  <!-- Worked Formula Highlight Card -->
+  <div class="worked-formula-box">
+    <div class="formula-icon">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0066ff" stroke-width="2">
+        <circle cx="12" cy="12" r="10"></circle>
+        <path d="M12 16v-4"></path>
+        <path d="M12 8h.01"></path>
+      </svg>
+    </div>
+    <div class="formula-content">
+      <strong>Worked Physics Engine Benchmark (Hotspot 1 — North Window Seal):</strong>
+      <span class="text-mono">
+        Area (A) = 180 m² · ΔT = 19°C · U_spec = 2.8 W/m²·K · U_degraded = 4.5 W/m²·K · ΔU = 1.7 W/m²·K  
+        ➔ <strong style="color: #0066ff;">Q = 1.7 × 180 × 19 = 5,814 W = 5.81 kW Excess Heat Gain</strong> (₹3.98L / yr waste)
+      </span>
+    </div>
+  </div>
+
+  <!-- Table -->
+  <div class="data-table-container">
+    <table class="mobbin-table" id="anomaliesTable">
+      <thead>
+        <tr>
+          <th>Code / Hotspot</th>
+          <th>Defect Category</th>
+          <th>Location / GPS</th>
+          <th>Area (A)</th>
+          <th>U_spec ➔ U_deg</th>
+          <th>Heat Gain (Q)</th>
+          <th>Annual Rupee Loss</th>
+          <th>Matched Indian Retrofit</th>
+          <th>Payback</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="anomaliesTbody">
+        {INITIAL_ANOMALIES.map((anom) => (
+          <tr class={`anomaly-row severity-${anom.severity}`} data-id={anom.id} data-severity={anom.severity}>
+            <td>
+              <div class="code-cell">
+                <span class={`severity-indicator severity-${anom.severity.toLowerCase()}`}></span>
+                <div>
+                  <strong class="text-mono">{anom.code}</strong>
+                  <span class="score-badge text-mono">{anom.severityScore}/100</span>
+                </div>
+              </div>
+            </td>
+            <td>
+              <span class={`badge-pill badge-${anom.severity.toLowerCase()}`}>
+                {anom.category}
+              </span>
+            </td>
+            <td>
+              <div class="loc-cell">
+                <strong>{anom.facadeOrientation} ({anom.floorLevel})</strong>
+                <span class="text-faint text-mono">{anom.gps.lat.toFixed(4)}°N, {anom.gps.lng.toFixed(4)}°E</span>
+              </div>
+            </td>
+            <td>
+              <span class="text-mono" id={`area-${anom.id}`}>{anom.areaM2} m²</span>
+            </td>
+            <td>
+              <div class="u-value-cell text-mono">
+                <span class="u-spec">{anom.specifiedU}</span>
+                <span class="u-arrow">➔</span>
+                <span class="u-deg">{anom.degradedU}</span>
+                <span class="delta-u text-muted">(Δ {anom.deltaU})</span>
+              </div>
+            </td>
+            <td>
+              <strong class="text-mono heat-gain-val" id={`heatgain-${anom.id}`} style="color: #ff3b30;">
+                {anom.baseHeatGainKw} kW
+              </strong>
+            </td>
+            <td>
+              <strong class="text-mono annual-loss-val" id={`annloss-${anom.id}`}>
+                ₹{(anom.annualSavingsInr / 100000).toFixed(2)}L
+              </strong>
+            </td>
+            <td>
+              <div class="retrofit-cell">
+                <span class="retrofit-name">{anom.retrofitProductName}</span>
+                <span class="retrofit-brand text-muted">{anom.retrofitBrand}</span>
+              </div>
+            </td>
+            <td>
+              <span class="text-mono payback-badge" id={`payback-${anom.id}`}>
+                {anom.simplePaybackMonths} mo
+              </span>
+            </td>
+            <td>
+              <button class="btn-pill-soft btn-inspect" data-id={anom.id}>
+                Inspect ↗
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<style>
+  .anomalies-section {
+    margin-bottom: 32px;
+  }
+
+  .table-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+
+  .title-with-badge {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 4px;
+  }
+
+  .formula-chip {
+    background-color: var(--color-field);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--color-ink);
+  }
+
+  .worked-formula-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    background-color: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: var(--rounded-sm);
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    font-size: 12.5px;
+    color: #1e3a8a;
+  }
+
+  .formula-content {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .code-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .severity-indicator {
+    width: 6px;
+    height: 24px;
+    border-radius: 3px;
+  }
+  .severity-indicator.severity-critical { background-color: #ef4444; }
+  .severity-indicator.severity-high { background-color: #f97316; }
+  .severity-indicator.severity-medium { background-color: #eab308; }
+  .severity-indicator.severity-low { background-color: #0ea5e9; }
+
+  .score-badge {
+    font-size: 10px;
+    color: var(--color-text-muted);
+    display: block;
+  }
+
+  .loc-cell {
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+  }
+
+  .u-value-cell {
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .u-spec { color: #10b981; }
+  .u-deg { color: #ef4444; font-weight: 600; }
+  .delta-u { font-size: 11px; }
+
+  .retrofit-cell {
+    display: flex;
+    flex-direction: column;
+    max-width: 220px;
+  }
+  .retrofit-name {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .retrofit-brand {
+    font-size: 11px;
+  }
+
+  .payback-badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: #047857;
+    background: #d1fae5;
+    padding: 2px 8px;
+    border-radius: 12px;
+  }
+
+  .btn-inspect {
+    font-size: 12px;
+    padding: 6px 12px;
+  }
+
+  tr.selected-row td {
+    background-color: #f0f7ff !important;
+  }
+</style>
+
+<script>
+  import { INITIAL_ANOMALIES } from '../data/anomalies';
+
+  // Severity filtering
+  const filterButtons = document.querySelectorAll('#severityFilter button');
+  const rows = document.querySelectorAll('.anomaly-row');
+
+  filterButtons.forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      filterButtons.forEach(b => b.classList.remove('active'));
+      (e.currentTarget as HTMLElement).classList.add('active');
+      const filter = (e.currentTarget as HTMLElement).getAttribute('data-filter');
+
+      rows.forEach(row => {
+        const severity = row.getAttribute('data-severity');
+        if (filter === 'all' || severity === filter) {
+          (row as HTMLElement).style.display = '';
+        } else {
+          (row as HTMLElement).style.display = 'none';
+        }
+      });
+    });
+  });
+
+  // Inspect button clicks
+  document.querySelectorAll('.btn-inspect').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-id');
+      const anom = INITIAL_ANOMALIES.find(a => a.id === id);
+      if (anom) {
+        window.dispatchEvent(new CustomEvent('openRetrofitModal', { detail: anom }));
+      }
+    });
+  });
+
+  // Row selection to sync with 3D view
+  rows.forEach(row => {
+    row.addEventListener('click', () => {
+      rows.forEach(r => r.classList.remove('selected-row'));
+      row.classList.add('selected-row');
+
+      const id = row.getAttribute('data-id');
+      const anom = INITIAL_ANOMALIES.find(a => a.id === id);
+      if (anom) {
+        window.dispatchEvent(new CustomEvent('selectAnomalyFromTable', { detail: anom }));
+      }
+    });
+  });
+
+  // Listen for 3D selection to highlight row
+  window.addEventListener('anomalySelected', (e: any) => {
+    const anom = e.detail;
+    rows.forEach(r => {
+      if (r.getAttribute('data-id') === anom.id) {
+        r.classList.add('selected-row');
+        r.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else {
+        r.classList.remove('selected-row');
+      }
+    });
+  });
+</script>

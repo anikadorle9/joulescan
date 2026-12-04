@@ -1,0 +1,468 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;450;500;600;650;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+  /* Colors from DESIGN-mobbin.md */
+  --color-primary: #141414;
+  --color-on-primary: #ffffff;
+  --color-ink: #141414;
+  --color-ink-soft: #262626;
+  --color-text-muted: #707070;
+  --color-text-faint: #adadad;
+  --color-canvas: #ffffff;
+  --color-canvas-soft: #f3f3f3;
+  --color-field: #f0f0f0;
+  --color-hairline-soft: #f0f0f0;
+  --color-hairline: #e0e0e0;
+  --color-accent: #0066ff; /* Electric blue reserved for decision signals */
+
+  /* FLIR Ironbow Thermography Semantic Palette */
+  --flir-cold: #1a1b4b;
+  --flir-moderate: #2e5bff;
+  --flir-warm: #ffaa00;
+  --flir-hot: #ff3b30;
+  --flir-critical: #d500f9;
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  /* Border Radius */
+  --rounded-none: 0px;
+  --rounded-xs: 8px;
+  --rounded-sm: 16px;
+  --rounded-md: 24px;
+  --rounded-full: 9999px;
+
+  /* Spacing */
+  --space-xxs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-xxl: 48px;
+  --space-section: 80px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  line-height: 1.45;
+  font-weight: 450;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* Mobbin Typography Hierarchy */
+h1, .display-1 {
+  font-size: 40px;
+  font-weight: 650;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--color-ink);
+}
+
+h2 {
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--color-ink);
+}
+
+h3 {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+}
+
+h4 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-ink);
+}
+
+p {
+  font-size: 15px;
+  color: var(--color-ink-soft);
+  line-height: 1.45;
+}
+
+.text-muted {
+  color: var(--color-text-muted);
+}
+
+.text-faint {
+  color: var(--color-text-faint);
+}
+
+.text-mono {
+  font-family: var(--font-mono);
+}
+
+.hero-subtitle {
+  font-size: 19px;
+  font-weight: 300;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+}
+
+/* Mobbin Buttons - Stadium Pills */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 22px;
+  border-radius: var(--rounded-full);
+  border: none;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease, background-color 0.15s ease;
+  text-decoration: none;
+}
+
+.btn-primary:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+.btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 20px;
+  border-radius: var(--rounded-full);
+  border: 1px solid var(--color-hairline);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-decoration: none;
+}
+
+.btn-outline:hover {
+  background-color: var(--color-canvas-soft);
+  border-color: var(--color-ink);
+}
+
+.btn-pill-soft {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background-color: var(--color-canvas-soft);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: var(--rounded-full);
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-pill-soft:hover {
+  background-color: var(--color-field);
+}
+
+.btn-accent {
+  background-color: var(--color-accent);
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: var(--rounded-full);
+  padding: 10px 22px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-accent:hover {
+  background-color: #0052cc;
+}
+
+/* Mobbin Cards & Containers (24px radius, 1px hairlines) */
+.card-mobbin {
+  background-color: var(--color-canvas);
+  border: 1px solid var(--color-hairline-soft);
+  border-radius: var(--rounded-md);
+  padding: var(--space-lg);
+  position: relative;
+  transition: border-color 0.2s ease;
+}
+
+.card-mobbin:hover {
+  border-color: var(--color-hairline);
+}
+
+.card-mobbin-soft {
+  background-color: var(--color-canvas-soft);
+  border-radius: var(--rounded-md);
+  padding: var(--space-lg);
+}
+
+.card-featured-dark {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  border-radius: var(--rounded-md);
+  padding: var(--space-lg);
+}
+
+/* Segmented Control */
+.segmented-control {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--color-canvas-soft);
+  border-radius: var(--rounded-full);
+  padding: 4px;
+  gap: 2px;
+}
+
+.segment-item {
+  padding: 6px 14px;
+  border-radius: var(--rounded-full);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  transition: all 0.15s ease;
+}
+
+.segment-item.active {
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+
+/* Form Controls */
+.input-control {
+  background-color: var(--color-field);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  border: 1px solid transparent;
+  border-radius: var(--rounded-sm);
+  padding: 10px 14px;
+  width: 100%;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.input-control:focus {
+  background-color: #ffffff;
+  border-color: var(--color-ink);
+}
+
+.select-control {
+  background-color: var(--color-field);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  border: 1px solid transparent;
+  border-radius: var(--rounded-sm);
+  padding: 10px 14px;
+  width: 100%;
+  outline: none;
+  cursor: pointer;
+}
+
+.slider-container {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.slider-track {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  background: var(--color-hairline);
+  border-radius: var(--rounded-full);
+  outline: none;
+  cursor: pointer;
+}
+
+.slider-track::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  background: var(--color-primary);
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+  transition: transform 0.1s ease;
+}
+
+.slider-track::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+/* Badges */
+.badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--rounded-full);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.badge-critical {
+  background-color: #fee2e2;
+  color: #991b1b;
+}
+
+.badge-high {
+  background-color: #ffedd5;
+  color: #9a3412;
+}
+
+.badge-medium {
+  background-color: #fef9c3;
+  color: #854d0e;
+}
+
+.badge-low {
+  background-color: #e0f2fe;
+  color: #0369a1;
+}
+
+.badge-accent {
+  background-color: var(--color-accent);
+  color: #ffffff;
+}
+
+/* Table styles */
+.data-table-container {
+  overflow-x: auto;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--color-hairline-soft);
+}
+
+.mobbin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: left;
+}
+
+.mobbin-table th {
+  background-color: var(--color-canvas-soft);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.mobbin-table td {
+  padding: 14px 14px;
+  border-bottom: 1px solid var(--color-hairline-soft);
+  color: var(--color-ink);
+  vertical-align: middle;
+}
+
+.mobbin-table tr:last-child td {
+  border-bottom: none;
+}
+
+.mobbin-table tr:hover td {
+  background-color: var(--color-canvas-soft);
+}
+
+/* Modal Overlay */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(20, 20, 20, 0.6);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  padding: 20px;
+}
+
+.modal-overlay.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.modal-content {
+  background: var(--color-canvas);
+  border-radius: var(--rounded-md);
+  max-width: 780px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: var(--space-xl);
+  box-shadow: 0 20px 40px rgba(0,0,0,0.12);
+  transform: scale(0.97);
+  transition: transform 0.2s ease;
+}
+
+.modal-overlay.open .modal-content {
+  transform: scale(1);
+}
+
+/* Inverted Near-Black Footer (from DESIGN-mobbin.md) */
+.mobbin-footer {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  border-top-left-radius: var(--rounded-md);
+  border-top-right-radius: var(--rounded-md);
+  padding: var(--space-xxl) var(--space-xl);
+  margin-top: var(--space-section);
+}
+
+/* App container */
+.app-container {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+@media (max-width: 768px) {
+  h1 {
+    font-size: 30px;
+  }
+  .app-container {
+    padding: 0 16px;
+  }
+}
