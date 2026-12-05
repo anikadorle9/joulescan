@@ -1,315 +1,289 @@
 """
 bake_predictions.py
 ===================
-Pre-runs the JouleScan sklearn ML engine against:
-  1. The 8 real anomaly hotspots (structured data matching anomalies.ts)
-  2. A 200-point sensitivity grid (ΔT × tariff × area combinations)
-Outputs → joulescan-dashboard/public/ai_predictions.json
+Writes joulescan-dashboard/public/ai_predictions.json from:
+  1. The 8 hotspots parsed from joulescan-dashboard/src/data/anomalies.ts
+     (never re-typed here) and the default building parameters from engine.ts.
+  2. Rule-based decisions (joulescan_physics.py, Part C) for each hotspot and
+     the building retrofit plan (C6). These are the numbers the dashboard shows.
+  3. ML surrogate estimates, stored under `ml_estimates`, plus honest model
+     metrics (accuracy next to the majority baseline, macro-F1, R2).
+  4. A sensitivity grid (dT x tariff x area) for the North window hotspot,
+     with surface and ambient temperatures moved consistently with dT.
 """
 
-import os, sys, json, warnings
-import numpy as np
+import datetime as _dt
+import json
+import math
+import os
+import re
+import sys
+import warnings
+
+import pandas as pd
 
 warnings.filterwarnings("ignore")
-
-# Ensure script can import joulescan_inference from the same dir
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from joulescan_inference import JouleScanPredictor, train_and_evaluate
+import joulescan_physics as jp  # noqa: E402
+from joulescan_inference import (  # noqa: E402
+    ALL_INPUT_FEATURES,
+    REGRESSION_TARGETS,
+    SURFACE_EXCESS_PER_DU,
+    JouleScanPredictor,
+    train_and_evaluate,
+)
 
-EXCEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                          "JouleScan_Synthetic_AI_Training_Data.xlsx")
-OUTPUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                           "joulescan-dashboard", "public", "ai_predictions.json")
+OUTPUT_PATH = os.path.join(jp.REPO_DIR, "joulescan-dashboard", "public", "ai_predictions.json")
 
-# ─── 8 Real Anomaly Hotspots (matching anomalies.ts) ───────────────────────────
-HOTSPOTS = [
-    {
-        "id": "ANOM-01",
-        "code": "ANOM-N79-GS",
-        "input": {
-            "Anomaly_Type": "Window Seal",
-            "Orientation": "North",
-            "Floor_Level": 6,
-            "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 38.0,
-            "T_surface_Drone_C": 42.0,
-            "Delta_T_C": 19.0,
-            "Defect_Area_m2": 180.0,
-            "U_specified_W_m2K": 2.8,
-            "Chiller_COP": 3.5,
-            "Annual_Cooling_Hrs": 3000,
-            "Grid_Tariff_INR_kWh": 11.0,
-        },
-    },
-    {
-        "id": "ANOM-02",
-        "code": "ANOM-R45-RM",
-        "input": {
-            "Anomaly_Type": "Roof Membrane",
-            "Orientation": "North",
-            "Floor_Level": 10,
-            "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 40.0,
-            "T_surface_Drone_C": 44.5,
-            "Delta_T_C": 21.5,
-            "Defect_Area_m2": 320.0,
-            "U_specified_W_m2K": 0.5,
-            "Chiller_COP": 3.5,
-            "Annual_Cooling_Hrs": 3000,
-            "Grid_Tariff_INR_kWh": 11.0,
-        },
-    },
-    {
-        "id": "ANOM-03",
-        "code": "ANOM-E22-AL",
-        "input": {
-            "Anomaly_Type": "Air Leak",
-            "Orientation": "East",
-            "Floor_Level": 3,
-            "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 37.0,
-            "T_surface_Drone_C": 39.5,
-            "Delta_T_C": 16.5,
-            "Defect_Area_m2": 45.0,
-            "U_specified_W_m2K": 1.2,
-            "Chiller_COP": 3.5,
-            "Annual_Cooling_Hrs": 3000,
-            "Grid_Tariff_INR_kWh": 11.0,
-        },
-    },
-    {
-        "id": "ANOM-04",
-        "code": "ANOM-W31-WI",
-        "input": {
-            "Anomaly_Type": "Wall Insulation",
-            "Orientation": "West",
-            "Floor_Level": 4,
-            "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 36.5,
-            "T_surface_Drone_C": 38.0,
-            "Delta_T_C": 15.0,
-            "Defect_Area_m2": 210.0,
-            "U_specified_W_m2K": 0.45,
-            "Chiller_COP": 3.5,
-            "Annual_Cooling_Hrs": 3000,
-            "Grid_Tariff_INR_kWh": 11.0,
-        },
-    },
-    {
-        "id": "ANOM-05",
-        "code": "ANOM-S14-SB",
-        "input": {
-            "Anomaly_Type": "Spandrel Band",
-            "Orientation": "South",
-            "Floor_Level": 2,
-            "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 36.0,
-            "T_surface_Drone_C": 37.8,
-            "Delta_T_C": 14.8,
-            "Defect_Area_m2": 95.0,
-            "U_specified_W_m2K": 1.8,
-            "Chiller_COP": 3.5,
-            "Annual_Cooling_Hrs": 3000,
-            "Grid_Tariff_INR_kWh": 11.0,
-        },
-    },
-    {
-        "id": "ANOM-06",
-        "code": "ANOM-N58-TC",
-        "input": {
-            "Anomaly_Type": "Thermal Bridge",
-            "Orientation": "North",
-            "Floor_Level": 8,
-            "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 37.5,
-            "T_surface_Drone_C": 39.0,
-            "Delta_T_C": 16.0,
-            "Defect_Area_m2": 28.0,
-            "U_specified_W_m2K": 3.5,
-            "Chiller_COP": 3.5,
-            "Annual_Cooling_Hrs": 3000,
-            "Grid_Tariff_INR_kWh": 11.0,
-        },
-    },
-    {
-        "id": "ANOM-07",
-        "code": "ANOM-R10-DF",
-        "input": {
-            "Anomaly_Type": "Duct Flange",
-            "Orientation": "East",
-            "Floor_Level": 9,
-            "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 38.5,
-            "T_surface_Drone_C": 41.0,
-            "Delta_T_C": 18.0,
-            "Defect_Area_m2": 12.0,
-            "U_specified_W_m2K": 4.0,
-            "Chiller_COP": 3.5,
-            "Annual_Cooling_Hrs": 3000,
-            "Grid_Tariff_INR_kWh": 11.0,
-        },
-    },
-    {
-        "id": "ANOM-08",
-        "code": "ANOM-E67-GK",
-        "input": {
-            "Anomaly_Type": "Glazing Gap",
-            "Orientation": "East",
-            "Floor_Level": 5,
-            "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 36.8,
-            "T_surface_Drone_C": 38.5,
-            "Delta_T_C": 15.5,
-            "Defect_Area_m2": 60.0,
-            "U_specified_W_m2K": 2.4,
-            "Chiller_COP": 3.5,
-            "Annual_Cooling_Hrs": 3000,
-            "Grid_Tariff_INR_kWh": 11.0,
-        },
-    },
-]
-
-# ─── Sensitivity Grid Parameters ──────────────────────────────────────────────
-DELTA_T_RANGE = list(range(5, 26, 2))          # 5,7,9,...25 °C  (11 values)
-TARIFF_RANGE  = [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]  # 9 values
-AREA_RANGE    = [50, 100, 180, 250, 350, 500]  # 6 values
+DELTA_T_RANGE = list(range(5, 26, 2))                                  # 11 values
+TARIFF_RANGE = [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]    # 9 values
+AREA_RANGE = [50, 100, 180, 250, 350, 500]                             # 6 values
 
 
-def safe_float(v, default=0.0):
-    try:
-        f = float(v)
-        return f if np.isfinite(f) else default
-    except Exception:
-        return default
+def _num(v, nd=2):
+    if v is None or (isinstance(v, float) and (math.isinf(v) or math.isnan(v))):
+        return None
+    return round(float(v), nd)
 
 
-def prediction_to_dict(pred):
-    """Strip non-JSON-safe values."""
-    p = pred["Predictions"]
-    r = pred["Recommended_Retrofit"]
+def parse_floor(text: str, top_floor: int = 11) -> int:
+    """'Floors 7–9' -> 7, 'Ground Floor' -> 0, 'Terrace Slab' -> top floor."""
+    t = str(text).lower()
+    if "ground" in t:
+        return 0
+    if "terrace" in t or "roof" in t:
+        return top_floor
+    m = re.search(r"\d+", t)
+    return int(m.group(0)) if m else 0
+
+
+def ml_row(h, building, delta_t=None, area=None, tariff=None):
+    """
+    Feature row for the ML surrogate. Temperatures follow the training-data
+    assumption: T_surface = T_inside + dT and T_ambient = T_surface - 1.2 x dU.
+    """
+    dt = float(building["deltaT"] if delta_t is None else delta_t)
+    du = float(h["degradedU"]) - float(h["specifiedU"])
+    t_in = float(building["tInside"])
+    t_surf = t_in + dt
+    orient = h["facadeOrientation"]
     return {
-        "priority":          pred["Predictions"]["Retrofit_Priority"],
-        "severity":          pred["Predictions"]["Severity"],
-        "heatGainKw":        safe_float(p["Extra_Heat_Gain_kW"]),
-        "annualEnergyKwh":   safe_float(p["Annual_Energy_Waste_kWh"]),
-        "annualSavingsInr":  safe_float(p["Annual_Savings_INR"]),
-        "paybackMonths":     safe_float(p["Payback_Period_Months"]),
-        "npv5YrInr":         safe_float(p["NPV_5Yr_INR"]),
-        "co2eReductionT":    safe_float(p["BRSR_CO2e_Reduction_t_yr"]),
-        "retrofitProduct":   str(r.get("Product_Name", "")),
-        "retrofitBrand":     str(r.get("Brand", "")),
-        "retrofitCostInr":   safe_float(r.get("Total_Estimated_Retrofit_Cost_INR", 0)),
-        "costPerM2":         safe_float(r.get("Avg_Installed_Cost_INR_m2", 0)),
-        "lifespan":          int(r.get("Expected_Lifespan_Years", 15)),
+        "Anomaly_Type": h["category"],
+        "Orientation": orient,
+        "Floor_Level": parse_floor(h["floorLevel"]) if orient != "Entrance" else 0,
+        "T_inside_BMS_C": t_in,
+        "T_ambient_C": round(t_surf - SURFACE_EXCESS_PER_DU * du, 2),
+        "T_surface_Drone_C": t_surf,
+        "Delta_T_C": dt,
+        "Defect_Area_m2": float(h["areaM2"] if area is None else area),
+        "U_specified_W_m2K": float(h["specifiedU"]),
+        "U_measured_W_m2K": float(h["degradedU"]),
+        "Chiller_COP": float(building["chillerCop"]),
+        "Annual_Cooling_Hrs": float(building["coolingHours"]),
+        "Grid_Tariff_INR_kWh": float(building["electricityTariff"] if tariff is None else tariff),
+    }
+
+
+def ml_predict(predictor, rows):
+    df = pd.DataFrame(rows)[ALL_INPUT_FEATURES]
+    prio = predictor.priority_pipeline.predict(df)
+    sev = predictor.severity_pipeline.predict(df)
+    reg = predictor.regressor_pipeline.predict(df)
+    out = []
+    for i in range(len(df)):
+        out.append({
+            "priority": str(prio[i]),
+            "severity": str(sev[i]),
+            **{t: _num(reg[i][j]) for j, t in enumerate(REGRESSION_TARGETS)},
+        })
+    return out
+
+
+def decision_json(dec: jp.RetrofitDecision, h) -> dict:
+    q, c = dec.quantification, dec.chosen
+    return {
+        "id": h["id"],
+        "code": h["code"],
+        "category": h["category"],
+        "priority": dec.priority,
+        "severity": q.severity,
+        "notEconomic": dec.not_economic,
+        "areaM2": dec.defect.area_m2,
+        "deltaU": _num(q.delta_u, 3),
+        "heatGainKw": _num(q.heat_gain_kw, 3),
+        "annualEnergyWasteKwh": _num(q.annual_kwh_waste, 0),
+        "annualWasteInr": _num(q.annual_inr_waste, 0),
+        "annualEnergySavedKwh": _num(c.kwh_saved, 0),
+        "annualSavingsInr": _num(c.inr_saved, 0),
+        "paybackMonths": _num(c.payback_months, 1),
+        "npv5YrInr": _num(c.npv_5, 0),
+        "npvLifeInr": _num(c.npv_life, 0),
+        "co2eReductionT": _num(c.co2_saved_t, 3),
+        "retrofitProductId": c.product_id,
+        "retrofitProduct": c.product_name,
+        "retrofitBrand": c.brand,
+        "retrofitCostInr": _num(c.capex, 0),
+        "costPerM2": _num(c.cost_per_m2, 1),
+        "postRetrofitU": _num(c.u_post, 3),
+        "lifespan": c.life_years,
+        "alternatives": [
+            {
+                "productId": e.product_id,
+                "product": e.product_name,
+                "capexInr": _num(e.capex, 0),
+                "annualSavingsInr": _num(e.inr_saved, 0),
+                "paybackMonths": _num(e.payback_months, 1),
+                "npv5YrInr": _num(e.npv_5, 0),
+                "npvLifeInr": _num(e.npv_life, 0),
+                "economic": e.economic,
+            }
+            for e in dec.ranked
+        ],
+    }
+
+
+def classifier_info(m):
+    return {
+        "accuracy": round(m["Accuracy"], 4),
+        "majority_baseline_accuracy": round(m["Majority_Baseline_Accuracy"], 4),
+        "majority_class": m["Majority_Class"],
+        "macro_f1": round(m["Macro_F1"], 4),
+        "cv_macro_f1": round(m["CV_Macro_F1_Mean"], 4),
+        "per_class": m["Per_Class"],
     }
 
 
 def main():
-    print("[*] Training JouleScan ML pipelines on synthetic dataset...")
-    eval_results = train_and_evaluate(excel_path=EXCEL_PATH, verbose=True)
-
+    print("[*] Training JouleScan surrogate models on synthetic data...")
+    res = train_and_evaluate(verbose=True)
     predictor = JouleScanPredictor(
-        excel_path=EXCEL_PATH,
-        priority_pipeline=eval_results["priority_pipeline"],
-        severity_pipeline=eval_results["severity_pipeline"],
-        regressor_pipeline=eval_results["regressor_pipeline"],
-        catalog_df=eval_results["catalog_df"],
+        priority_pipeline=res["priority_pipeline"],
+        severity_pipeline=res["severity_pipeline"],
+        regressor_pipeline=res["regressor_pipeline"],
+        catalog=res["catalog"],
     )
-    print("[+] Models trained. Running inference on 8 hotspot anomalies...")
 
-    # ── 1. Hotspot anomaly predictions ──────────────────────────────────────
+    building = jp.load_building_defaults()
+    hotspots = jp.load_hotspots()
+    catalog = res["catalog"]
+    overhead = float(building["accessOverhead"])
+    esc = float(building["tariffEscalationRate"])
+    disc = float(building["discountRate"])
+    print(f"[+] {len(hotspots)} hotspots from anomalies.ts, {len(catalog)} products from retrofits.ts")
+
+    # ── 1. Hotspot decisions (rule-based) + ML estimates ────────────────────
+    decisions = [
+        jp.choose_product(jp.hotspot_to_defect(h, building), catalog, overhead, esc, disc)
+        for h in hotspots
+    ]
+    ml = ml_predict(predictor, [ml_row(h, building) for h in hotspots])
     anomaly_predictions = {}
-    for hs in HOTSPOTS:
-        try:
-            pred = predictor.predict(hs["input"])
-            anomaly_predictions[hs["id"]] = {
-                "id":   hs["id"],
-                "code": hs["code"],
-                **prediction_to_dict(pred),
-            }
-            print(f"  ✓ {hs['id']} ({hs['input']['Anomaly_Type']}) → "
-                  f"Priority: {pred['Predictions']['Retrofit_Priority']}, "
-                  f"Heat Gain: {pred['Predictions']['Extra_Heat_Gain_kW']} kW, "
-                  f"Savings: ₹{pred['Predictions']['Annual_Savings_INR']:,.0f}/yr")
-        except Exception as e:
-            print(f"  ✗ {hs['id']} failed: {e}")
+    for h, dec, m in zip(hotspots, decisions, ml):
+        anomaly_predictions[h["id"]] = {**decision_json(dec, h), "ml_estimates": m}
+        a = anomaly_predictions[h["id"]]
+        print(f"  {h['id']} {h['category']:<20} -> {a['retrofitProduct'][:38]:<38} "
+              f"capex Rs {a['retrofitCostInr']:>9,.0f}  Rs {a['annualSavingsInr']:>8,.0f}/yr  "
+              f"{a['paybackMonths']:>6} mo  {a['priority']:<14} {a['severity']}"
+              f"{'  [not economic]' if a['notEconomic'] else ''}")
 
-    # ── 2. Sensitivity grid (Window Seal, North face baseline) ───────────────
-    print("\n[*] Computing sensitivity grid (ΔT × Tariff × Area)...")
-    sensitivity_grid = []
-    base_input = HOTSPOTS[0]["input"].copy()
+    # ── 2. Building plan (C6) ────────────────────────────────────────────────
+    plan = jp.building_plan(decisions, escalation=esc, discount=disc)
+    t = plan["totals"]
+    portfolio = {
+        "totalRetrofitCapexInr": _num(t["capex"], 0),
+        "annualSavingsInr": _num(t["annual_savings"], 0),
+        "annualKwhSaved": _num(t["annual_kwh_saved"], 0),
+        "simplePaybackMonths": _num(t["payback_months"], 1),
+        "npv5YrInr": _num(t["npv_5"], 0),
+        "co2eReductionTPerYear": _num(t["co2_t"], 2),
+        "totalHeatGainKw": _num(sum(d.quantification.heat_gain_kw for d in decisions), 3),
+    }
+    retrofit_plan = [
+        {
+            "rank": r["rank"],
+            "id": r["id"],
+            "defectType": r["defect_type"],
+            "product": r["product"],
+            "capexInr": _num(r["capex"], 0),
+            "annualSavingsInr": _num(r["inr_saved"], 0),
+            "paybackMonths": _num(r["payback_months"], 1),
+            "priority": r["priority"],
+            "severity": r["severity"],
+            "notEconomic": r["not_economic"],
+            "cumulativeCapexInr": _num(r["cumulative_capex"], 0),
+            "cumulativeSavingsInr": _num(r["cumulative_savings"], 0),
+        }
+        for r in plan["rows"]
+    ]
+    print("\n[+] Building plan totals:")
+    print(f"    Capex          : Rs {portfolio['totalRetrofitCapexInr']:,.0f}")
+    print(f"    Annual savings : Rs {portfolio['annualSavingsInr']:,.0f}")
+    print(f"    Payback        : {portfolio['simplePaybackMonths']} months")
+    print(f"    5-year NPV     : Rs {portfolio['npv5YrInr']:,.0f}  ({esc:.0%} escalation, {disc:.0%} discount)")
+    print(f"    CO2 avoided    : {portfolio['co2eReductionTPerYear']} t/yr")
 
+    # ── 3. Sensitivity grid for the North window hotspot ─────────────────────
+    base = next(h for h in hotspots if h["id"] == "ANOM-01")
+    grid_inputs, grid_rows = [], []
     for dt in DELTA_T_RANGE:
         for tariff in TARIFF_RANGE:
             for area in AREA_RANGE:
-                inp = {**base_input, "Delta_T_C": dt, "Grid_Tariff_INR_kWh": tariff,
-                       "Defect_Area_m2": float(area),
-                       "T_surface_Drone_C": base_input["T_inside_BMS_C"] + dt}
-                try:
-                    pred = predictor.predict(inp)
-                    sensitivity_grid.append({
-                        "deltaT":  dt,
-                        "tariff":  tariff,
-                        "area":    area,
-                        **prediction_to_dict(pred),
-                    })
-                except Exception:
-                    pass
+                b = {**building, "deltaT": dt, "electricityTariff": tariff}
+                d = jp.hotspot_to_defect({**base, "areaM2": area}, b)
+                dec = jp.choose_product(d, catalog, overhead, esc, disc)
+                grid_rows.append({
+                    "deltaT": dt,
+                    "tariff": tariff,
+                    "area": area,
+                    "heatGainKw": _num(dec.quantification.heat_gain_kw, 3),
+                    "annualSavingsInr": _num(dec.chosen.inr_saved, 0),
+                    "retrofitCostInr": _num(dec.chosen.capex, 0),
+                    "paybackMonths": _num(dec.chosen.payback_months, 1),
+                    "npv5YrInr": _num(dec.chosen.npv_5, 0),
+                    "priority": dec.priority,
+                    "severity": dec.quantification.severity,
+                    "retrofitProduct": dec.chosen.product_name,
+                })
+                grid_inputs.append(ml_row(base, building, delta_t=dt, area=area, tariff=tariff))
+    for row, m in zip(grid_rows, ml_predict(predictor, grid_inputs)):
+        row["mlPriority"] = m["priority"]
+    print(f"[+] Sensitivity grid: {len(grid_rows)} points")
 
-    print(f"[+] Sensitivity grid: {len(sensitivity_grid)} data points.")
-
-    # ── 3. Portfolio summary (sum of anomaly predictions) ────────────────────
-    total_capex  = sum(v["retrofitCostInr"]  for v in anomaly_predictions.values())
-    total_saving = sum(v["annualSavingsInr"] for v in anomaly_predictions.values())
-    total_co2e   = sum(v["co2eReductionT"]   for v in anomaly_predictions.values())
-    avg_payback  = (total_capex / total_saving * 12) if total_saving > 0 else 0
-
-    # 5-year NPV with 11% tariff escalation
-    npv_5yr = sum(
-        total_saving * ((1.11 ** yr) - 1) / 0.11
-        for yr in range(1, 6)
-    ) - total_capex
-
-    portfolio = {
-        "totalRetrofitCapexInr": round(total_capex, 0),
-        "annualSavingsInr":      round(total_saving, 0),
-        "simplePaybackMonths":   round(avg_payback, 1),
-        "npv5YrInr":             round(npv_5yr, 0),
-        "co2eReductionTPerYear": round(total_co2e, 2),
-    }
-
-    print(f"\n[+] Portfolio Summary:")
-    print(f"    Total CapEx       : ₹{portfolio['totalRetrofitCapexInr']:,.0f}")
-    print(f"    Annual Savings    : ₹{portfolio['annualSavingsInr']:,.0f}")
-    print(f"    Payback           : {portfolio['simplePaybackMonths']} months")
-    print(f"    5-Year NPV        : ₹{portfolio['npv5YrInr']:,.0f}")
-    print(f"    CO2e Reduction    : {portfolio['co2eReductionTPerYear']} tCO2e/yr")
-
-    # ── 4. Assemble and write JSON ────────────────────────────────────────────
+    # ── 4. Write JSON ────────────────────────────────────────────────────────
+    cm, rm = res["classification_metrics"], res["regression_metrics"]
     payload = {
-        "generated_at": __import__("datetime").datetime.utcnow().isoformat() + "Z",
+        "generated_at": _dt.datetime.now(_dt.timezone.utc).isoformat().replace("+00:00", "Z"),
+        "source_of_truth": "Rule-based physics and decision rules (joulescan_physics.py). ML values are surrogate estimates only.",
         "model_info": {
-            "priority_accuracy": round(
-                eval_results["classification_metrics"]["Priority"]["Accuracy"] * 100, 2),
-            "severity_accuracy": round(
-                eval_results["classification_metrics"]["Severity"]["Accuracy"] * 100, 2),
-            "regression_mean_r2": round(
-                eval_results["regression_metrics"]["Mean_R2"], 4),
+            "trained_on": "synthetic data",
+            "n_rows": res["n_rows"],
+            "n_test": res["n_test"],
+            "features": ALL_INPUT_FEATURES,
+            "priority": classifier_info(cm["Priority"]),
+            "severity": classifier_info(cm["Severity"]),
+            "regression_r2": {k: round(rm[k]["R2"], 4) for k in REGRESSION_TARGETS},
+            "regression_mean_r2": round(rm["Mean_R2"], 4),
         },
+        "assumptions": {
+            "accessOverhead": overhead,
+            "tariffEscalationRate": esc,
+            "discountRate": disc,
+            "gridEmissionFactorKgPerKwh": jp.GRID_EMISSION_FACTOR,
+            "priorityRule": "P1 < 12, P2 12-24, P3 > 24 months (chosen product payback)",
+            "severityRule": "High >= 6 kW, Medium 2.5-6 kW, Low < 2.5 kW (heat gain)",
+        },
+        "building": building,
         "portfolio": portfolio,
+        "retrofit_plan": retrofit_plan,
         "anomaly_predictions": anomaly_predictions,
-        "sensitivity_grid": sensitivity_grid,
+        "sensitivity_grid": grid_rows,
     }
-
     os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
-
-    size_kb = os.path.getsize(OUTPUT_PATH) / 1024
-    print(f"\n[✓] ai_predictions.json written → {OUTPUT_PATH}")
-    print(f"    File size: {size_kb:.1f} KB | {len(sensitivity_grid)} sensitivity points | {len(anomaly_predictions)} anomalies")
-    print("\n[✓] Bake complete. Run `npm run build` in joulescan-dashboard/ next.\n")
+    print(f"\n[✓] Wrote {OUTPUT_PATH} ({os.path.getsize(OUTPUT_PATH) / 1024:.1f} KB)")
+    print("[✓] Next: cd joulescan-dashboard && npm run build\n")
 
 
 if __name__ == "__main__":
