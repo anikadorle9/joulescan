@@ -29,10 +29,10 @@ const sgn = (v: number) => `${v >= 0 ? '+' : '-'}₹${lakhs(Math.abs(v))}L`;
 
       <div class="slider-box">
         <div class="slider-labels">
-          <span class="slider-name">Temperature ΔT:</span>
-          <span class="slider-val text-mono" id="chartDeltaTLabel">{P.deltaT.toFixed(1)}°C</span>
+          <span class="slider-name">Indoor Setpoint:</span>
+          <span class="slider-val text-mono" id="chartDeltaTLabel">{P.tInside.toFixed(1)}°C</span>
         </div>
-        <input type="range" id="chartDeltaTSlider" class="slider-track" min="5.0" max="28.0" step="0.5" value={P.deltaT} />
+        <input type="range" id="chartDeltaTSlider" class="slider-track" min="22.0" max="26.0" step="0.5" value={P.tInside} />
       </div>
     </div>
   </div>
@@ -261,7 +261,7 @@ const sgn = (v: number) => `${v >= 0 ? '+' : '-'}₹${lakhs(Math.abs(v))}L`;
   const sgn = (v: number) => `${v >= 0 ? '+' : '-'}₹${lakhs(Math.abs(v))}L`;
 
   escalationSlider?.addEventListener('input', () => setParams({ tariffEscalationRate: parseFloat(escalationSlider.value) / 100 }));
-  deltaTSlider?.addEventListener('input', () => setParams({ deltaT: parseFloat(deltaTSlider.value) }));
+  deltaTSlider?.addEventListener('input', () => setParams({ tInside: parseFloat(deltaTSlider.value) }));
 
   function niceStep(range: number): number {
     const raw = range / 5;
@@ -272,12 +272,12 @@ const sgn = (v: number) => `${v >= 0 ? '+' : '-'}₹${lakhs(Math.abs(v))}L`;
 
   onEngineUpdate(({ params, results }) => {
     if (escalationSlider && document.activeElement !== escalationSlider) escalationSlider.value = String(params.tariffEscalationRate * 100);
-    if (deltaTSlider && document.activeElement !== deltaTSlider) deltaTSlider.value = String(params.deltaT);
+    if (deltaTSlider && document.activeElement !== deltaTSlider) deltaTSlider.value = String(params.tInside);
     set('chartEscalationLabel', `${(params.tariffEscalationRate * 100).toFixed(1)}% / yr`);
-    set('chartDeltaTLabel', `${params.deltaT.toFixed(1)}°C`);
+    set('chartDeltaTLabel', `${params.tInside.toFixed(1)}°C`);
     set('chartEscBadge', `${(params.tariffEscalationRate * 100).toFixed(0)}% TARIFF ESCALATION`);
     set('chartSubtitle',
-      `Year 0 outlay ${sgn(-results.totalRetrofitCostInr)}; simple payback ${formatMonths(results.simplePaybackMonths)} months; ` +
+      `Recommended package (${results.packageCount} fixes): Year 0 outlay ${sgn(-results.totalRetrofitCostInr)}; simple payback ${formatMonths(results.simplePaybackMonths)} months (${formatMonths(results.paybackLowMonths)}–${formatMonths(results.paybackHighMonths)} at ±20% savings); ` +
       `nominal cumulative ${sgn(results.fiveYearNetSavingsInr)} by Year 5; 5-yr NPV ${sgn(results.fiveYearNpvInr)}.`);
 
     const cf = results.fiveYearCashFlow;

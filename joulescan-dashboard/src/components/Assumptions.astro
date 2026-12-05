@@ -1,0 +1,43 @@
+---
+// Assumptions.astro - every assumption the engine relies on, with its source.
+// Filled from ai_predictions.json (baked from joulescan_physics.ASSUMPTIONS).
+import { WEATHER_SOURCE } from '../utils/engine';
+---
+<section class="card-mobbin assumptions-section" id="assumptions">
+  <details>
+    <summary>
+      <h3>Assumptions &amp; Sources</h3>
+      <span class="text-muted">Weather: {WEATHER_SOURCE.station}, {WEATHER_SOURCE.dataset}. Results carry a ±20% savings band.</span>
+    </summary>
+    <div class="data-table-container">
+      <table class="mobbin-table">
+        <thead><tr><th>Item</th><th>Value</th><th>Source</th></tr></thead>
+        <tbody id="assumptionsTbody"><tr><td colspan="3" class="text-muted">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </details>
+</section>
+
+<style>
+  .assumptions-section { margin-bottom: 32px; }
+  summary { cursor: pointer; display: flex; flex-direction: column; gap: 4px; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary h3 { margin: 0; }
+  summary h3::after { content: ' ▾'; font-size: 12px; color: var(--color-text-muted); }
+  details[open] summary { margin-bottom: 12px; }
+  td { font-size: 12px; vertical-align: top; }
+</style>
+
+<script>
+  import { loadAIPredictions } from '../utils/aiLoader';
+  import { esc } from '../utils/render';
+
+  loadAIPredictions().then(ai => {
+    const tbody = document.getElementById('assumptionsTbody');
+    if (!tbody) return;
+    const rows = ai?.assumptions_table ?? [];
+    tbody.innerHTML = rows.length
+      ? rows.map(r => `<tr><td><strong>${esc(r.item)}</strong></td><td class="text-mono">${esc(r.value)}</td><td>${esc(r.source)}</td></tr>`).join('')
+      : '<tr><td colspan="3" class="text-muted">Assumptions unavailable (run bake_predictions.py).</td></tr>';
+  });
+</script>

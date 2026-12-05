@@ -25,7 +25,7 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
         <div class="thermal-crop-box">
           <div class="crop-header">
             <span class="crop-label">FLIR Radiometric Thermal Crop</span>
-            <span class="text-mono crop-temp" id="modalPeakTemp">T_surface ≈ {23 + a.deltaT}°C</span>
+            <span class="text-mono crop-temp" id="modalPeakTemp">Scan ΔT {a.deltaT}°C</span>
           </div>
           <div class="crop-visual" id="modalCropVisual">
             <!-- Dynamic SVG simulated thermal heatmap spot -->
@@ -62,8 +62,8 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
               <strong class="text-mono" id="modalDeltaU">{a.deltaU.toFixed(2)} W/m²·K</strong>
             </div>
             <div class="step-row">
-              <span class="step-label">5. Temperature Difference (ΔT):</span>
-              <span class="text-mono" id="modalDeltaT">{a.deltaT} °C</span>
+              <span class="step-label">5. Effective ΔT (weather, cooled hours):</span>
+              <span class="text-mono" id="modalDeltaT">{a.effectiveDeltaT.toFixed(1)} °C</span>
             </div>
             <div class="step-divider"></div>
             <div class="step-row highlight-step">
@@ -127,7 +127,7 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
           </div>
           <div class="spec-card spec-card--wide">
             <span class="spec-name">Where the saving comes from</span>
-            <strong class="text-mono" id="modalBreakdown">{savingsBreakdownText(a.chosen, DEFAULT_BUILDING_PARAMS.coolingHours, DEFAULT_BUILDING_PARAMS.chillerCop)}</strong>
+            <strong class="text-mono" id="modalBreakdown">{savingsBreakdownText(a.chosen, a.coolingHours, DEFAULT_BUILDING_PARAMS.chillerCop)}</strong>
           </div>
           <div class="spec-card">
             <span class="spec-name">Scope 2 CO₂ Reduction</span>
@@ -410,17 +410,16 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 
   function fill(anom: Anomaly) {
     const c = anom.chosen;
-    const tInside = getState().params.tInside;
     set('modalCode', anom.code);
     set('modalTitle', anom.title);
-    set('modalPeakTemp', `T_surface ≈ ${(tInside + anom.deltaT).toFixed(1)}°C`);
+    set('modalPeakTemp', `Scan ΔT ${anom.deltaT}°C`);
     set('modalGps', `${anom.gps.lat.toFixed(4)}°N, ${anom.gps.lng.toFixed(4)}°E (Elev: ${anom.gps.elevationM}m)`);
     set('modalOrientation', `${anom.facadeOrientation} Façade (${anom.floorLevel})`);
     set('modalArea', `${anom.areaM2.toFixed(1)} m²`);
     set('modalUspec', `${anom.specifiedU} W/m²·K`);
     set('modalUdeg', `${anom.degradedU} W/m²·K`);
     set('modalDeltaU', `${anom.deltaU.toFixed(2)} W/m²·K`);
-    set('modalDeltaT', `${anom.deltaT}°C`);
+    set('modalDeltaT', `${anom.effectiveDeltaT.toFixed(1)} °C over ${anom.coolingHours.toLocaleString('en-IN')} h`);
     set('modalHeatGain', anom.latentKw > 0
       ? `${anom.heatGainKw.toFixed(3)} kW (heat leak ${anom.sensibleKw.toFixed(2)} + humid air ${anom.latentKw.toFixed(2)})`
       : `${anom.heatGainKw.toFixed(3)} kW (${Math.round(anom.heatGainKw * 1000).toLocaleString('en-IN')} W)`);
@@ -440,8 +439,7 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
     set('modalLife', `${c.lifeYears} Years`);
     set('modalKwhSaved', `${Math.round(c.kwhSaved).toLocaleString('en-IN')} kWh/yr`);
     set('modalCo2', `${c.co2SavedT.toFixed(2)} t CO₂e/yr`);
-    const { coolingHours, chillerCop } = getState().params;
-    set('modalBreakdown', savingsBreakdownText(c, coolingHours, chillerCop));
+    set('modalBreakdown', savingsBreakdownText(c, anom.coolingHours, getState().params.chillerCop));
     const tbody = document.getElementById('modalAltTbody');
     if (tbody) {
       tbody.innerHTML = anom.alternatives.map((e, i) => `

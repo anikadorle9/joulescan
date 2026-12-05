@@ -7,12 +7,14 @@ Regenerates JouleScan_Synthetic_AI_Training_Data.xlsx (synthetic, seeded).
 - Per-class realistic ranges for design U, U degradation (dU), area and
   orientation. Roofs only for the roof class; Entrance only for air
   infiltration.
-- Facility mix sets cooling hours: offices / IT parks 2,800-3,600 h,
-  hospitals / hotels 5,000-7,000 h, 24/7 data centres 8,000-8,760 h.
-- Each row gets a city (climate preset in joulescan_physics.CLIMATES): it
-  sets the humidity-ratio difference (latent load of air leaks) and the solar
-  scale (sun on glass and roofs).
-- The drone surface temperature carries the dU signal:
+- Facility mix sets the cooling schedule: offices / IT parks run weekdays
+  09:00-19:00, hospitals / hotels and data centres run 24x7. The climate
+  (effective dT by surface, excess humidity, solar) comes from the Mumbai
+  TMYx weather summary for that schedule and setpoint.
+- Each row gets a city (joulescan_physics.CLIMATES): Mumbai uses the weather
+  file as is; other cities scale its humidity and solar (approximate).
+- The drone scan temperatures are separate from the energy climate and only
+  feed the ML inputs. The surface temperature carries the dU signal:
       T_surface - T_ambient = 1.2 x dU + N(0, 0.6)   (deg C)
 - Labels come from the rules in joulescan_physics.py: the product is chosen
   by the C4 rule over the 38-product catalog (no random pick, no cost or U
@@ -39,10 +41,11 @@ SURFACE_EXCESS_PER_DU = 1.2     # deg C of surface excess per W/m2K of dU
 SURFACE_NOISE_SD = 0.6          # deg C, radiometric + emissivity noise
 
 FACILITIES = {
-    # name: (share, cooling hours range, COP range, T_inside range)
-    "Office / IT Park":   (0.50, (2800, 3600), (3.2, 4.2), (22.0, 25.0)),
-    "Hospital / Hotel":   (0.30, (5000, 7000), (3.0, 3.8), (21.0, 24.0)),
-    "24/7 Data Centre":   (0.20, (8000, 8760), (2.8, 3.6), (20.0, 24.0)),
+    # name: (share, schedule, system COP range, setpoint range)
+    # System COP covers chiller + pumps + cooling tower + AHU fans.
+    "Office / IT Park":   (0.50, "office", (2.5, 3.2), (23.0, 25.0)),
+    "Hospital / Hotel":   (0.30, "24x7", (2.4, 3.1), (22.0, 24.0)),
+    "24/7 Data Centre":   (0.20, "24x7", (2.6, 3.4), (22.0, 26.0)),
 }
 
 # City mix: share of rows (climate values come from joulescan_physics.CLIMATES)
@@ -65,7 +68,7 @@ CLASS_RANGES = {
 }
 
 T_AMBIENT_RANGE = (26.0, 36.0)   # post-sunset ambient, Indian cities in cooling season
-TARIFF_RANGE = (8.5, 13.0)       # Rs/kWh, commercial HT/LT tariffs
+TARIFF_RANGE = (11.5, 15.5)      # Rs/kWh, all-in marginal commercial (assumption; verify with MERC / state orders)
 FLOORS_RANGE = (4, 25)           # building height in floors
 MIN_DELTA_T = 3.0                # scans below this dT are discarded by the flight protocol
 
@@ -89,14 +92,13 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
         made = 0
         while made < rows_per_class:
             fac = fac_names[rng.choice(len(fac_names), p=fac_p)]
-            _, hrs_rng, cop_rng, tin_rng = FACILITIES[fac]
-            hours = round(_u(rng, hrs_rng) / 10) * 10
+            _, schedule, cop_rng, tin_rng = FACILITIES[fac]
             cop = round(_u(rng, cop_rng), 2)
             t_inside = round(_u(rng, tin_rng), 1)
             t_ambient = round(_u(rng, T_AMBIENT_RANGE), 1)
             tariff = round(_u(rng, TARIFF_RANGE), 2)
             city = city_names[rng.choice(len(city_names), p=city_p)]
-            humidity_delta, solar_scale = jp.CLIMATES[city]
+            humidity_scale, solar_scale = jp.CLIMATES[city]
 
             u_spec = round(_u(rng, r["u_spec"]), 2)
             du = round(_u(rng, r["du"]), 2)
@@ -112,16 +114,17 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
                 floor = int(rng.integers(0, floors))
 
             t_surface = round(t_ambient + SURFACE_EXCESS_PER_DU * du + rng.normal(0, SURFACE_NOISE_SD), 1)
-            delta_t = round(t_surface - t_inside, 1)
-            if delta_t < MIN_DELTA_T:
+            scan_delta_t = round(t_surface - t_inside, 1)
+            if scan_delta_t < MIN_DELTA_T:
                 continue
+            clim = jp.defect_climate(cls, orient, schedule, t_inside, humidity_scale, solar_scale)
 
             n += 1
             defect = jp.Defect(
                 id=f"JS-SYN-{n:05d}", defect_type=cls, area_m2=area, u_specified=u_spec,
-                u_measured=u_meas, delta_t=delta_t, cooling_hours=hours, cop=cop,
+                u_measured=u_meas, delta_t=clim.delta_t, cooling_hours=clim.cooling_hours, cop=cop,
                 tariff=tariff, orientation=orient, floor=floor,
-                humidity_delta=humidity_delta, solar_scale=solar_scale,
+                humidity_delta=clim.humidity_delta, solar_irradiance=clim.solar_irradiance,
             )
             dec = jp.choose_product(defect, catalog)
             q, c = dec.quantification, dec.chosen
@@ -129,22 +132,24 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
                 "Anomaly_ID": defect.id,
                 "Facility_Type": fac,
                 "City": city,
+                "Schedule": schedule,
                 "Orientation": orient,
                 "Floor_Level": floor,
                 "Anomaly_Type": cls,
                 "T_inside_BMS_C": t_inside,
                 "T_ambient_C": t_ambient,
                 "T_surface_Drone_C": t_surface,
-                "Delta_T_C": delta_t,
+                "Scan_Delta_T_C": scan_delta_t,
+                "Delta_T_C": round(clim.delta_t, 2),
                 "Defect_Area_m2": area,
                 "U_specified_W_m2K": u_spec,
                 "U_measured_W_m2K": u_meas,
                 "Delta_U_W_m2K": round(du, 2),
                 "Chiller_COP": cop,
-                "Annual_Cooling_Hrs": hours,
+                "Annual_Cooling_Hrs": clim.cooling_hours,
                 "Grid_Tariff_INR_kWh": tariff,
-                "Humidity_Delta_g_kg": humidity_delta,
-                "Solar_Irradiance_kWh_m2_yr": round(jp.solar_irradiance(orient, solar_scale), 1),
+                "Humidity_Delta_g_kg": round(clim.humidity_delta, 3),
+                "Solar_Irradiance_kWh_m2_yr": round(clim.solar_irradiance, 1),
                 "Extra_Heat_Gain_kW": round(q.heat_gain_kw, 3),
                 "Annual_Energy_Waste_kWh": round(q.annual_kwh_waste, 0),
                 "Annual_Waste_Cost_INR": round(q.annual_inr_waste, 0),
@@ -162,6 +167,7 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
                 "NPV_Life_INR": round(c.npv_life, 0),
                 "BRSR_CO2e_Reduction_t_yr": round(c.co2_saved_t, 3),
                 "Not_Economic": dec.not_economic,
+                "In_Package": c.payback_months <= jp.PACKAGE_MAX_MONTHS,
                 "Retrofit_Priority": dec.priority,
             })
             made += 1
@@ -195,7 +201,7 @@ def assumptions_frame(seed: int, rows_per_class: int) -> pd.DataFrame:
         ("Rows per class", rows_per_class, "Equal rows for each of the 7 defect classes"),
         ("Defect classes", ", ".join(jp.DEFECT_CLASSES), "Dashboard classes (D0-6)"),
         ("Catalog", "38 products from joulescan-dashboard/src/data/retrofits.ts", "D2"),
-        ("Access / installation overhead", jp.ACCESS_OVERHEAD, "On material + labour (D0-1)"),
+        ("Access overhead", f"{jp.ACCESS_OVERHEAD} facade, {jp.LOW_ACCESS_OVERHEAD} roof / entrance", "On material + labour"),
         ("Tariff escalation", jp.TARIFF_ESCALATION, "Per year (D0-2)"),
         ("Discount rate", jp.DISCOUNT_RATE, "D0-3"),
         ("Grid emission factor (kg CO2/kWh)", jp.GRID_EMISSION_FACTOR, "CEA (D0-5)"),
@@ -208,22 +214,24 @@ def assumptions_frame(seed: int, rows_per_class: int) -> pd.DataFrame:
         ("Post-sunset ambient (C)", f"{T_AMBIENT_RANGE[0]}-{T_AMBIENT_RANGE[1]}", ""),
         ("Tariff (Rs/kWh)", f"{TARIFF_RANGE[0]}-{TARIFF_RANGE[1]}", ""),
         ("Latent load (air leaks)", "dU x A x (3.01/1.23) x dW / 1000 kW", "Window Seal and Air Infiltration; ASHRAE air-load factors"),
-        ("Solar gain, glass", "A x I x f x dSHGC (kWh thermal/yr)", "Glazing Degradation; dSHGC = catalog shgcImprovement"),
-        ("Solar gain, cool roof", f"A x I x f x d_alpha x U_post / {jp.EXTERIOR_FILM_COEFF}", "Uninsulated Roof; d_alpha = catalog shgcImprovement"),
-        ("Sun share f", f"min(1, cooling hours / {jp.DAYLIGHT_HOURS:.0f})", "Cooling hours assumed to fall in daylight first"),
-        ("Irradiance, Mumbai (kWh/m2/yr)", ", ".join(f"{k} {v:.0f}" for k, v in jp.SOLAR_IRRADIANCE_KWH_M2_YR.items()), "Approximate; scaled per city"),
+        ("Solar gain, glass", "A x I x dSHGC (kWh thermal/yr), I over cooled hours", "Glazing Degradation; dSHGC = catalog shgcImprovement"),
+        ("Solar gain, cool roof", f"A x I x d_alpha x U_post / {jp.EXTERIOR_FILM_COEFF}", "Uninsulated Roof; d_alpha = catalog shgcImprovement"),
+        ("Weather", "Mumbai Santacruz TMYx 2011-2025", "climate.onebuilding.org; summarised by build_weather_summary.py"),
+        ("Effective dT", "degree-hours / schedule hours", "Air for glass and leaks; sol-air (alpha 0.7, h_o 17) for walls and roofs"),
         ("Joint metres per m2 of window", jp.JOINT_M_PER_M2, "Converts per-metre prices"),
         ("Joint metres per cartridge", jp.JOINT_M_PER_CARTRIDGE, "600 ml in a 10 x 5 mm joint"),
         ("m2 per door set", jp.M2_PER_DOOR_SET, ""),
         ("Slab-edge metres per m2", jp.SLAB_EDGE_M_PER_M2, "Thermal bridge per-metre prices"),
     ]
-    for fac, (share, hrs, cop, tin) in FACILITIES.items():
-        rows.append((f"Facility: {fac}", f"share {share:.0%}", f"hours {hrs[0]}-{hrs[1]}, COP {cop[0]}-{cop[1]}, T_inside {tin[0]}-{tin[1]} C"))
+    for fac, (share, sched, cop, tin) in FACILITIES.items():
+        rows.append((f"Facility: {fac}", f"share {share:.0%}", f"schedule {sched}, system COP {cop[0]}-{cop[1]}, setpoint {tin[0]}-{tin[1]} C"))
     for city, share in CITIES.items():
-        hd, sc = jp.CLIMATES[city]
-        rows.append((f"City: {city}", f"share {share:.0%}", f"humidity delta {hd} g/kg, solar scale {sc}"))
+        hs, sc = jp.CLIMATES[city]
+        rows.append((f"City: {city}", f"share {share:.0%}", f"humidity x{hs}, solar x{sc} vs Mumbai weather file"))
     for cls, r in CLASS_RANGES.items():
         rows.append((f"Class: {cls}", f"U_spec {r['u_spec'][0]}-{r['u_spec'][1]}, dU {r['du'][0]}-{r['du'][1]}, area {r['area'][0]}-{r['area'][1]} m2", "orientations: " + ", ".join(r["orient"])))
+    for item in jp.ASSUMPTIONS:
+        rows.append((f"Engine: {item['item']}", item["value"], item["source"]))
     return pd.DataFrame(rows, columns=["Assumption", "Value", "Note"])
 
 

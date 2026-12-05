@@ -30,3 +30,6 @@ Thumbs.db
 # Python tooling
 .pytest_cache/
 models/
+
+# Weather files: only the derived summary is committed (ISHRAE files must never be)
+*.epw

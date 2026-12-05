@@ -1,7 +1,7 @@
 ---
 // BuildingControls.astro - Inputs / outputs panel. Inputs write to the shared
 // store (utils/state.ts); outputs read calculateEngine() results only.
-import { INITIAL_RESULTS as R, DEFAULT_BUILDING_PARAMS as P, CLIMATES, lakhs, formatMonths } from '../utils/engine';
+import { INITIAL_RESULTS as R, DEFAULT_BUILDING_PARAMS as P, CLIMATES, SCHEDULE_LABELS, WEATHER_SOURCE, PACKAGE_MAX_MONTHS, lakhs, formatMonths } from '../utils/engine';
 const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 ---
 <section class="controls-panel card-mobbin">
@@ -55,35 +55,27 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 
         <div class="field-item">
           <div class="label-row">
-            <label for="inputChillerCop">Chiller COP</label>
+            <label for="inputChillerCop">System COP (chiller + pumps + tower + AHU)</label>
             <span class="val-chip text-mono"><strong id="valChillerCop">{P.chillerCop.toFixed(2)}</strong></span>
           </div>
-          <input type="range" id="inputChillerCop" class="slider-track" min="2.5" max="5.5" step="0.1" value={P.chillerCop} />
+          <input type="range" id="inputChillerCop" class="slider-track" min="2.0" max="5.0" step="0.1" value={P.chillerCop} />
+        </div>
+
+        <div class="field-item">
+          <label for="selectSchedule" class="solo-label">Cooling Schedule</label>
+          <select id="selectSchedule" class="select-control">
+            {Object.entries(SCHEDULE_LABELS).map(([k, label]) => <option value={k} selected={k === P.schedule}>{label}</option>)}
+          </select>
         </div>
 
         <div class="field-item">
           <div class="label-row">
-            <label for="inputCoolingHours">Cooling Hours / yr</label>
-            <span class="val-chip text-mono"><strong id="valCoolingHours">{P.coolingHours.toLocaleString('en-IN')}</strong> h</span>
-          </div>
-          <input type="range" id="inputCoolingHours" class="slider-track" min="1500" max="8760" step="10" value={P.coolingHours} />
-        </div>
-
-        <div class="field-item">
-          <div class="label-row">
-            <label for="inputBmsSetpoint">BMS Setpoint T<sub>inside</sub></label>
+            <label for="inputBmsSetpoint">Indoor Setpoint T<sub>inside</sub> (50% RH)</label>
             <span class="val-chip text-mono"><strong id="valBmsSetpoint">{P.tInside.toFixed(1)}</strong> °C</span>
           </div>
-          <input type="range" id="inputBmsSetpoint" class="slider-track" min="20.0" max="26.0" step="0.5" value={P.tInside} />
+          <input type="range" id="inputBmsSetpoint" class="slider-track" min="22.0" max="26.0" step="0.5" value={P.tInside} />
         </div>
-
-        <div class="field-item">
-          <div class="label-row">
-            <label for="inputDeltaT">ΔT (T<sub>surface</sub> − T<sub>inside</sub>)</label>
-            <span class="val-chip text-mono"><strong id="valDeltaT">{P.deltaT.toFixed(1)}</strong> °C</span>
-          </div>
-          <input type="range" id="inputDeltaT" class="slider-track" min="5.0" max="28.0" step="0.5" value={P.deltaT} />
-        </div>
+        <div class="out-formula">Temperatures, humidity and sun: {WEATHER_SOURCE.station}, {WEATHER_SOURCE.dataset} typical year.</div>
       </div>
 
       <!-- Financials -->
@@ -116,7 +108,7 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 
         <div class="field-item">
           <div class="label-row">
-            <label for="inputAccessOverhead">Access / Installation Overhead</label>
+            <label for="inputAccessOverhead">Facade Access Overhead (roof &amp; entrance 5%)</label>
             <span class="val-chip text-mono"><strong id="valAccessOverhead">{(P.accessOverhead * 100).toFixed(0)}</strong>%</span>
           </div>
           <input type="range" id="inputAccessOverhead" class="slider-track" min="0" max="60" step="5" value={P.accessOverhead * 100} />
@@ -128,7 +120,7 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
         <div class="group-tag">Climate</div>
 
         <div class="field-item">
-          <label for="selectClimate" class="solo-label">City (sets humidity and sun)</label>
+          <label for="selectClimate" class="solo-label">City (Mumbai from weather file; others approximate)</label>
           <select id="selectClimate" class="select-control">
             {Object.keys(CLIMATES).map(c => <option value={c} selected={c === 'Mumbai'}>{c}</option>)}
             <option value="custom">Custom</option>
@@ -137,10 +129,10 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 
         <div class="field-item">
           <div class="label-row">
-            <label for="inputHumidity">Humidity Difference (air leaks)</label>
-            <span class="val-chip text-mono"><strong id="valHumidity">{P.humidityDelta.toFixed(1)}</strong> g/kg</span>
+            <label for="inputHumidity">Humidity vs Mumbai (air leaks)</label>
+            <span class="val-chip text-mono"><strong id="valHumidity">{P.humidityScale.toFixed(2)}</strong>×</span>
           </div>
-          <input type="range" id="inputHumidity" class="slider-track" min="0" max="12" step="0.5" value={P.humidityDelta} />
+          <input type="range" id="inputHumidity" class="slider-track" min="0.3" max="1.3" step="0.01" value={P.humidityScale} />
         </div>
 
         <div class="field-item">
@@ -170,7 +162,7 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
           <span class="out-label">North Window Heat Gain</span>
           <span class="out-val out-val--highlight text-mono">Q = <strong id="outHeatGainN79">{north.heatGainKw.toFixed(2)}</strong> kW</span>
         </div>
-        <div class="out-formula" id="outFormulaN79">Q = ΔU × A × ΔT = {north.deltaU.toFixed(1)} × {north.areaM2.toFixed(0)} × {north.deltaT}°C / 1000 = {north.sensibleKw.toFixed(2)} kW, + humid air {north.latentKw.toFixed(2)} kW</div>
+        <div class="out-formula" id="outFormulaN79">Q = ΔU × A × ΔT<sub>eff</sub> = {north.deltaU.toFixed(1)} × {north.areaM2.toFixed(0)} × {north.effectiveDeltaT.toFixed(1)}°C / 1000 = {north.sensibleKw.toFixed(2)} kW, + humid air {north.latentKw.toFixed(2)} kW (average over {north.coolingHours.toLocaleString('en-IN')} cooled h)</div>
         <div class="out-row">
           <span class="out-label">Total Envelope Heat Gain</span>
           <span class="out-val text-mono"><strong id="outTotalHeatGain">{R.totalHeatGainKw.toFixed(1)}</strong> kW</span>
@@ -179,7 +171,8 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 
       <!-- Financial outputs -->
       <div class="output-group">
-        <div class="group-tag group-tag--out">Retrofit Plan</div>
+        <div class="group-tag group-tag--out">Recommended Package</div>
+        <div class="out-formula" id="outPackageNote">{R.packageCount} of {R.plan.length} fixes, payback ≤ {PACKAGE_MAX_MONTHS} months. All {R.allTotals.count}: ₹{lakhs(R.allTotals.capex)}L, {formatMonths(R.allTotals.paybackMonths)} months.</div>
         <div class="out-row">
           <span class="out-label">Retrofit CapEx</span>
           <span class="out-val text-mono">₹<strong id="outCapex">{lakhs(R.totalRetrofitCostInr)}</strong>L</span>
@@ -192,6 +185,7 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
           <span class="out-label">Simple Payback</span>
           <span class="out-val out-val--blue text-mono"><strong id="outPayback">{formatMonths(R.simplePaybackMonths)}</strong> months</span>
         </div>
+        <div class="out-formula" id="outPaybackBand">Range {formatMonths(R.paybackLowMonths)}–{formatMonths(R.paybackHighMonths)} months if savings are ±20%</div>
         <div class="out-row">
           <span class="out-label">5-Year NPV</span>
           <span class={`out-val text-mono ${R.fiveYearNpvInr >= 0 ? 'out-val--green' : 'out-val--red'}`} id="outNpv5Wrap">₹<strong id="outNpv5">{lakhs(R.fiveYearNpvInr)}</strong>L</span>
@@ -382,7 +376,7 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 </style>
 
 <script>
-  import { lakhs, formatMonths, CLIMATES, type BuildingParams } from '../utils/engine';
+  import { lakhs, formatMonths, CLIMATES, PACKAGE_MAX_MONTHS, type BuildingParams, type Schedule } from '../utils/engine';
   import { onEngineUpdate, setParams, resetParams } from '../utils/state';
   import { loadAIPredictions } from '../utils/aiLoader';
 
@@ -394,14 +388,12 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
   const SLIDERS: Slider[] = [
     { input: 'inputFacadeArea', label: 'valFacadeArea', key: 'facadeAreaSqFt', toParam: id, fromParam: id, fmt: v => v.toLocaleString('en-IN') },
     { input: 'inputChillerCop', label: 'valChillerCop', key: 'chillerCop', toParam: id, fromParam: id, fmt: v => v.toFixed(2) },
-    { input: 'inputCoolingHours', label: 'valCoolingHours', key: 'coolingHours', toParam: id, fromParam: id, fmt: v => v.toLocaleString('en-IN') },
     { input: 'inputBmsSetpoint', label: 'valBmsSetpoint', key: 'tInside', toParam: id, fromParam: id, fmt: v => v.toFixed(1) },
-    { input: 'inputDeltaT', label: 'valDeltaT', key: 'deltaT', toParam: id, fromParam: id, fmt: v => v.toFixed(1) },
     { input: 'inputTariff', label: 'valTariff', key: 'electricityTariff', toParam: id, fromParam: id, fmt: v => v.toFixed(2) },
     { input: 'inputTariffEscalation', label: 'valTariffEscalation', key: 'tariffEscalationRate', toParam: v => v / 100, fromParam: v => v * 100, fmt: v => v.toFixed(1) },
     { input: 'inputDiscountRate', label: 'valDiscountRate', key: 'discountRate', toParam: v => v / 100, fromParam: v => v * 100, fmt: v => v.toFixed(1) },
     { input: 'inputAccessOverhead', label: 'valAccessOverhead', key: 'accessOverhead', toParam: v => v / 100, fromParam: v => v * 100, fmt: v => v.toFixed(0) },
-    { input: 'inputHumidity', label: 'valHumidity', key: 'humidityDelta', toParam: id, fromParam: id, fmt: v => v.toFixed(1) },
+    { input: 'inputHumidity', label: 'valHumidity', key: 'humidityScale', toParam: id, fromParam: id, fmt: v => v.toFixed(2) },
     { input: 'inputSolarScale', label: 'valSolarScale', key: 'solarScale', toParam: id, fromParam: id, fmt: v => v.toFixed(2) },
   ];
 
@@ -418,7 +410,10 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
   });
   document.getElementById('selectClimate')?.addEventListener('change', (e) => {
     const c = CLIMATES[(e.target as HTMLSelectElement).value];
-    if (c) setParams({ humidityDelta: c.humidityDelta, solarScale: c.solarScale });
+    if (c) setParams({ humidityScale: c.humidityScale, solarScale: c.solarScale });
+  });
+  document.getElementById('selectSchedule')?.addEventListener('change', (e) => {
+    setParams({ schedule: (e.target as HTMLSelectElement).value as Schedule });
   });
   document.getElementById('resetParamsBtn')?.addEventListener('click', () => {
     resetParams();
@@ -438,13 +433,18 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
     const climateSel = document.getElementById('selectClimate') as HTMLSelectElement | null;
     if (climateSel) {
       const match = Object.entries(CLIMATES).find(([, c]) =>
-        Math.abs(c.humidityDelta - params.humidityDelta) < 1e-9 && Math.abs(c.solarScale - params.solarScale) < 1e-9);
+        Math.abs(c.humidityScale - params.humidityScale) < 1e-9 && Math.abs(c.solarScale - params.solarScale) < 1e-9);
       climateSel.value = match ? match[0] : 'custom';
     }
+    const schedSel = document.getElementById('selectSchedule') as HTMLSelectElement | null;
+    if (schedSel) schedSel.value = params.schedule;
+    set('outPackageNote', `${r.packageCount} of ${r.plan.length} fixes, payback ≤ ${PACKAGE_MAX_MONTHS} months. All ${r.allTotals.count}: ₹${lakhs(r.allTotals.capex)}L, ${formatMonths(r.allTotals.paybackMonths)} months.`);
+    set('outPaybackBand', `Range ${formatMonths(r.paybackLowMonths)}–${formatMonths(r.paybackHighMonths)} months if savings are ±20%`);
     const north = r.anomalies.find(a => a.id === 'ANOM-01');
     if (north) {
       set('outHeatGainN79', north.heatGainKw.toFixed(2));
-      set('outFormulaN79', `Q = ΔU × A × ΔT = ${north.deltaU.toFixed(1)} × ${north.areaM2.toFixed(0)} × ${north.deltaT}°C / 1000 = ${north.sensibleKw.toFixed(2)} kW, + humid air ${north.latentKw.toFixed(2)} kW`);
+      const f = document.getElementById('outFormulaN79');
+      if (f) f.innerHTML = `Q = ΔU × A × ΔT<sub>eff</sub> = ${north.deltaU.toFixed(1)} × ${north.areaM2.toFixed(0)} × ${north.effectiveDeltaT.toFixed(1)}°C / 1000 = ${north.sensibleKw.toFixed(2)} kW, + humid air ${north.latentKw.toFixed(2)} kW (average over ${north.coolingHours.toLocaleString('en-IN')} cooled h)`;
     }
     set('outTotalHeatGain', r.totalHeatGainKw.toFixed(1));
     set('outCapex', lakhs(r.totalRetrofitCostInr));

@@ -68,6 +68,11 @@ export interface AIPrediction {
 }
 
 export interface AIPortfolio {
+  scope: string;
+  packageDefects: number;
+  paybackLowMonths: number | null;
+  paybackHighMonths: number | null;
+  allDefects: { count: number; capexInr: number; annualSavingsInr: number; simplePaybackMonths: number | null; npv5YrInr: number; co2eReductionTPerYear: number };
   totalRetrofitCapexInr: number;
   annualSavingsInr: number;
   annualKwhSaved: number;
@@ -85,15 +90,21 @@ export interface AIPlanRow {
   capexInr: number;
   annualSavingsInr: number;
   paybackMonths: number | null;
+  paybackLowMonths: number | null;
+  paybackHighMonths: number | null;
   priority: string;
+  priorityRange: string[];
   severity: string;
   notEconomic: boolean;
+  inPackage: boolean;
   cumulativeCapexInr: number | null;
   cumulativeSavingsInr: number | null;
 }
 
 export interface SensitivityPoint {
-  deltaT: number;
+  schedule: string;
+  setpoint: number;
+  effectiveDeltaT: number;
   tariff: number;
   area: number;
   heatGainKw: number;
@@ -107,11 +118,18 @@ export interface SensitivityPoint {
   mlPriority: string;
 }
 
+export interface AssumptionRow {
+  item: string;
+  value: string;
+  source: string;
+}
+
 export interface AIPayload {
   generated_at: string;
   source_of_truth: string;
   model_info: ModelInfo;
-  assumptions: Record<string, number | string>;
+  assumptions: Record<string, unknown>;
+  assumptions_table: AssumptionRow[];
   building: Record<string, unknown>;
   portfolio: AIPortfolio;
   retrofit_plan: AIPlanRow[];
@@ -135,22 +153,24 @@ export async function loadAIPredictions(): Promise<AIPayload | null> {
 }
 
 /**
- * Nearest sensitivity-grid point for given ΔT, tariff, area
- * (Euclidean distance on normalized axes).
+ * Nearest sensitivity-grid point for a schedule, setpoint, tariff and area
+ * (Euclidean distance on normalized axes within the schedule).
  */
 export function getSensitivityPrediction(
   grid: SensitivityPoint[],
-  deltaT: number,
+  schedule: string,
+  setpoint: number,
   tariff: number,
   area: number
 ): SensitivityPoint | null {
-  if (!grid || grid.length === 0) return null;
+  const pts = (grid ?? []).filter(p => p.schedule === schedule);
+  if (pts.length === 0) return null;
   const norm = (v: number, min: number, max: number) => (v - min) / (max - min);
-  let best = grid[0];
+  let best = pts[0];
   let bestDist = Infinity;
-  for (const pt of grid) {
+  for (const pt of pts) {
     const d = Math.hypot(
-      norm(pt.deltaT, 5, 25) - norm(deltaT, 5, 25),
+      norm(pt.setpoint, 22, 26) - norm(setpoint, 22, 26),
       norm(pt.tariff, 8, 16) - norm(tariff, 8, 16),
       norm(pt.area, 50, 500) - norm(area, 50, 500)
     );

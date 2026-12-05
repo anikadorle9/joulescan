@@ -41,7 +41,7 @@ const fmt = (v: number) => Math.round(v).toLocaleString('en-IN');
     <div class="formula-content">
       <strong>Worked example (Hotspot 1, North window seal):</strong>
       <span class="text-mono" id="workedExample">
-        A = {north.areaM2.toFixed(0)} m² · ΔT = {north.deltaT}°C · U_spec = {north.specifiedU} · U_meas = {north.degradedU} · ΔU = {north.deltaU.toFixed(1)} W/m²·K
+        A = {north.areaM2.toFixed(0)} m² · ΔT<sub>eff</sub> = {north.effectiveDeltaT.toFixed(1)}°C over {north.coolingHours.toLocaleString('en-IN')} h · U_spec = {north.specifiedU} · U_meas = {north.degradedU} · ΔU = {north.deltaU.toFixed(1)} W/m²·K
         ➔ Q = {north.heatGainKw.toFixed(3)} kW ➔ {fmt(north.annualWasteKwh)} kWh/yr ➔ ₹{fmt(north.annualWasteInr)}/yr wasted.
         Best fix: {north.chosen.productName}, capex ₹{fmt(north.chosen.capex)}, saves ₹{fmt(north.chosen.inrSaved)}/yr ➔ payback {north.chosen.paybackMonths.toFixed(1)} months.
       </span>
@@ -219,7 +219,7 @@ const fmt = (v: number) => Math.round(v).toLocaleString('en-IN');
     const n = r.anomalies.find(a => a.id === 'ANOM-01');
     if (n) {
       set('workedExample',
-        `A = ${n.areaM2.toFixed(0)} m² · ΔT = ${n.deltaT}°C · U_spec = ${n.specifiedU} · U_meas = ${n.degradedU} · ΔU = ${n.deltaU.toFixed(1)} W/m²·K ` +
+        `A = ${n.areaM2.toFixed(0)} m² · ΔT_eff = ${n.effectiveDeltaT.toFixed(1)}°C over ${n.coolingHours.toLocaleString('en-IN')} h · U_spec = ${n.specifiedU} · U_meas = ${n.degradedU} · ΔU = ${n.deltaU.toFixed(1)} W/m²·K ` +
         `➔ Q = ${n.heatGainKw.toFixed(3)} kW ➔ ${fmt(n.annualWasteKwh)} kWh/yr ➔ ₹${fmt(n.annualWasteInr)}/yr wasted. ` +
         `Best fix: ${n.chosen.productName}, capex ₹${fmt(n.chosen.capex)}, saves ₹${fmt(n.chosen.inrSaved)}/yr ➔ payback ${isFinite(n.chosen.paybackMonths) ? n.chosen.paybackMonths.toFixed(1) : '∞'} months.`);
     }

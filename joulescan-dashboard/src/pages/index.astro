@@ -7,6 +7,7 @@ import ThermalViewer3D from '../components/ThermalViewer3D.astro';
 import BuildingControls from '../components/BuildingControls.astro';
 import AnomalyTable from '../components/AnomalyTable.astro';
 import RetrofitPlan from '../components/RetrofitPlan.astro';
+import Assumptions from '../components/Assumptions.astro';
 import CashFlowChart from '../components/CashFlowChart.astro';
 import RetrofitModal from '../components/RetrofitModal.astro';
 import ExportModal from '../components/ExportModal.astro';
@@ -41,6 +42,7 @@ import Footer from '../components/Footer.astro';
       <BuildingControls />
       <AnomalyTable />
       <RetrofitPlan />
+      <Assumptions />
       <CashFlowChart />
       <RetrofitModal />
       <ExportModal />
@@ -52,11 +54,11 @@ import Footer from '../components/Footer.astro';
       import { setParams } from '../utils/state';
 
       // Building selector presets (Header)
-      const PRESETS: Record<string, { facadeAreaSqFt: number; coolingHours: number; electricityTariff: number }> = {
-        mindspace: { facadeAreaSqFt: 80000, coolingHours: 3600, electricityTariff: 12.5 },
-        wework:    { facadeAreaSqFt: 45000, coolingHours: 3200, electricityTariff: 13.0 },
-        raheja:    { facadeAreaSqFt: 95000, coolingHours: 3400, electricityTariff: 11.5 },
-        iitb:      { facadeAreaSqFt: 60000, coolingHours: 3000, electricityTariff: 11.0 },
+      const PRESETS: Record<string, { facadeAreaSqFt: number; schedule: 'office' | '24x7'; electricityTariff: number }> = {
+        mindspace: { facadeAreaSqFt: 80000, schedule: 'office', electricityTariff: 13.5 },
+        wework:    { facadeAreaSqFt: 45000, schedule: 'office', electricityTariff: 13.5 },
+        raheja:    { facadeAreaSqFt: 95000, schedule: 'office', electricityTariff: 13.5 },
+        iitb:      { facadeAreaSqFt: 60000, schedule: 'office', electricityTariff: 13.5 },
       };
       document.getElementById('buildingSelect')?.addEventListener('change', (e) => {
         const val = (e.target as HTMLSelectElement).value;

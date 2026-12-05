@@ -3,7 +3,7 @@
  * the live client updates so both always show the same thing.
  * Styles live in AnomalyTable.astro / RetrofitPlan.astro under :global().
  */
-import { formatInr, formatMonths, type Anomaly, type EngineResults, type PlanRow, type Priority, type Severity } from './engine';
+import { formatInr, formatMonths, PACKAGE_MAX_MONTHS, type Anomaly, type EngineResults, type PlanRow, type Priority, type Severity } from './engine';
 
 export const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -48,7 +48,7 @@ export function anomalyRowHtml(a: Anomaly): string {
     </div>
   </td>
   <td><span class="text-mono">${formatInr(a.chosen.capex)}</span></td>
-  <td><span class="text-mono js-payback">${formatMonths(a.chosen.paybackMonths)} mo</span></td>
+  <td><span class="text-mono js-payback">${formatMonths(a.chosen.paybackMonths)} mo</span><span class="js-sub text-muted">${formatMonths(a.paybackLow)}–${formatMonths(a.paybackHigh)} (±20%)</span></td>
   <td>${priorityBadge(a.priority)}${notEconomicTag(a.notEconomic)}</td>
   <td><button class="btn-pill-soft btn-inspect" data-id="${a.id}">Inspect ↗</button></td>
 </tr>`;
@@ -62,28 +62,35 @@ export function anomalyRowsHtml(r: EngineResults): string {
 export function planRowHtml(row: PlanRow): string {
   const cum = (v: number | null) => (v === null ? '—' : formatInr(v));
   return `
-<tr class="${row.inPlan ? '' : 'js-out-of-plan'}" data-id="${row.id}">
+<tr class="${row.inPlan ? '' : 'js-out-of-plan'}${row.inPackage ? ' js-in-package' : ''}" data-id="${row.id}">
   <td><strong class="text-mono">#${row.rank}</strong></td>
   <td><strong class="text-mono">${esc(row.code)}</strong><span class="js-sub text-muted">${esc(row.defectType)}</span></td>
   <td><span class="js-product-name" title="${esc(row.product)}">${esc(row.product)}</span><span class="js-sub text-muted">${esc(row.brand)}</span></td>
   <td class="text-mono">${formatInr(row.capex)}</td>
   <td class="text-mono">${formatInr(row.inrSaved)}</td>
-  <td class="text-mono">${formatMonths(row.paybackMonths)} mo</td>
-  <td>${priorityBadge(row.priority)}${notEconomicTag(row.notEconomic)}</td>
+  <td class="text-mono">${formatMonths(row.paybackMonths)} mo<span class="js-sub text-muted">${formatMonths(row.paybackLow)}–${formatMonths(row.paybackHigh)}</span></td>
+  <td>${priorityBadge(row.priority)}${row.priorityRange.length > 1 ? `<span class="js-sub text-muted">${row.priorityRange.map(p => p.slice(0, 2)).join('–')} at ±20%</span>` : ''}${notEconomicTag(row.notEconomic)}</td>
   <td>${severityBadge(row.severity)}</td>
   <td class="text-mono">${cum(row.cumulativeCapex)}</td>
   <td class="text-mono">${cum(row.cumulativeSavings)}</td>
-  <td>${row.inPlan ? '<span class="js-in">In plan</span>' : '<span class="js-out">Over budget</span>'}</td>
+  <td>${!row.inPlan ? '<span class="js-out">Over budget</span>' : row.inPackage ? '<span class="js-in">Recommended</span>' : `<span class="js-later">Later (&gt; ${PACKAGE_MAX_MONTHS} mo)</span>`}</td>
 </tr>`;
 }
 
 export function planTotalsHtml(r: EngineResults): string {
   return `
 <tr class="js-total-row">
-  <td colspan="3"><strong>Plan total (${r.inPlanCount} of ${r.plan.length} defects)</strong></td>
+  <td colspan="3"><strong>Recommended package (${r.packageCount} of ${r.plan.length}, payback ≤ ${PACKAGE_MAX_MONTHS} mo)</strong></td>
   <td class="text-mono"><strong>${formatInr(r.totalRetrofitCostInr)}</strong></td>
   <td class="text-mono"><strong>${formatInr(r.totalAnnualSavingsInr)}</strong></td>
-  <td class="text-mono"><strong>${formatMonths(r.simplePaybackMonths)} mo</strong></td>
+  <td class="text-mono"><strong>${formatMonths(r.simplePaybackMonths)} mo</strong><span class="js-sub text-muted">${formatMonths(r.paybackLowMonths)}–${formatMonths(r.paybackHighMonths)}</span></td>
   <td colspan="5" class="text-mono">5-yr NPV <strong>${formatInr(r.fiveYearNpvInr)}</strong> · CO₂ ${r.totalCarbonReductionTons.toFixed(1)} t/yr</td>
+</tr>
+<tr class="js-total-row js-total-row--all">
+  <td colspan="3">All ${r.allTotals.count} funded fixes</td>
+  <td class="text-mono">${formatInr(r.allTotals.capex)}</td>
+  <td class="text-mono">${formatInr(r.allTotals.savings)}</td>
+  <td class="text-mono">${formatMonths(r.allTotals.paybackMonths)} mo</td>
+  <td colspan="5" class="text-mono">5-yr NPV ${formatInr(r.allTotals.fiveYearNpvInr)} · CO₂ ${r.allTotals.co2T.toFixed(1)} t/yr</td>
 </tr>`;
 }

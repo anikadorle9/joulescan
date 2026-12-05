@@ -10,7 +10,7 @@ const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
   <div class="card-mobbin kpi-card">
     <div class="kpi-header">
       <span class="kpi-label">TOTAL RETROFIT COST</span>
-      <span class="badge-pill badge-low" id="kpiOverheadBadge">INCL. {pct(P.accessOverhead)} ACCESS</span>
+      <span class="badge-pill badge-low" id="kpiOverheadBadge">RECOMMENDED PACKAGE</span>
     </div>
     <div class="kpi-value-row">
       <span class="currency-symbol">₹</span>
@@ -18,7 +18,7 @@ const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
       <span class="kpi-unit">Lakhs</span>
     </div>
     <div class="kpi-meta">
-      <span class="text-muted" id="kpiPlanMeta">{R.inPlanCount} of {R.plan.length} fixes in plan · lowest-payback product per defect</span>
+      <span class="text-muted" id="kpiPlanMeta">{R.packageCount} of {R.plan.length} fixes (payback ≤ 3 yrs) · all {R.allTotals.count}: ₹{lakhs(R.allTotals.capex)}L</span>
     </div>
   </div>
 
@@ -49,7 +49,7 @@ const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
       <span class="kpi-unit">Months</span>
     </div>
     <div class="kpi-meta">
-      <span class="text-muted" id="kpiPaybackMeta">{(R.simplePaybackMonths / 12).toFixed(1)} years for the whole plan</span>
+      <span class="text-muted" id="kpiPaybackMeta">{formatMonths(R.paybackLowMonths)}–{formatMonths(R.paybackHighMonths)} months at ±20% savings · recommended package</span>
     </div>
   </div>
 
@@ -213,11 +213,10 @@ const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
     set('kpiKwhSaved', `~${Math.round(r.totalAnnualKwhSaved).toLocaleString('en-IN')} kWh/yr of chiller electricity avoided`);
     set('kpiPaybackMonths', formatMonths(r.simplePaybackMonths));
     set('kpiPaybackMeta', isFinite(r.simplePaybackMonths)
-      ? `${(r.simplePaybackMonths / 12).toFixed(1)} years for the whole plan` : 'No savings in plan');
+      ? `${formatMonths(r.paybackLowMonths)}–${formatMonths(r.paybackHighMonths)} months at ±20% savings · recommended package` : 'No savings in plan');
     set('kpiFiveYearSavings', lakhs(r.fiveYearNpvInr));
     set('kpiNpvBadge', `${pct(params.tariffEscalationRate)} ESC · ${pct(params.discountRate)} DISC`);
-    set('kpiOverheadBadge', `INCL. ${pct(params.accessOverhead)} ACCESS`);
-    set('kpiPlanMeta', `${r.inPlanCount} of ${r.plan.length} fixes in plan · lowest-payback product per defect`);
+    set('kpiPlanMeta', `${r.packageCount} of ${r.plan.length} fixes (payback ≤ 3 yrs) · all ${r.allTotals.count}: ₹${lakhs(r.allTotals.capex)}L`);
     set('kpiCo2Avoided', `${r.totalCarbonReductionTons.toFixed(1)} t CO₂e / yr`);
     set('kpiPeakKw', `${r.totalHeatGainKw.toFixed(1)} kW thermal`);
   });

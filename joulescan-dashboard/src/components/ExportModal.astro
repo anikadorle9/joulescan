@@ -132,7 +132,7 @@
     } else if (tab === 'csv') {
       const headers = [
         "plan_rank", "id", "code", "category", "severity", "priority", "orientation", "floor",
-        "lat", "lng", "area_m2", "u_spec", "u_measured", "delta_u", "delta_t",
+        "lat", "lng", "area_m2", "u_spec", "u_measured", "delta_u", "effective_delta_t", "cooling_hours",
         "heat_gain_kw", "annual_kwh_waste", "annual_waste_inr", "retrofit_product",
         "retrofit_cost_inr", "annual_savings_inr", "payback_months", "npv_5yr_inr", "npv_life_inr", "not_economic"
       ];
@@ -140,7 +140,7 @@
       const r2 = (v: number) => (isFinite(v) ? Math.round(v * 100) / 100 : '');
       const rows = anomalies.map(a => [
         a.planRank, a.id, a.code, q(a.category), a.severity, q(a.priority), a.facadeOrientation, q(a.floorLevel),
-        a.gps.lat, a.gps.lng, r2(a.areaM2), a.specifiedU, a.degradedU, r2(a.deltaU), a.deltaT,
+        a.gps.lat, a.gps.lng, r2(a.areaM2), a.specifiedU, a.degradedU, r2(a.deltaU), r2(a.effectiveDeltaT), a.coolingHours,
         r2(a.heatGainKw), r2(a.annualWasteKwh), r2(a.annualWasteInr), q(a.retrofitProductName),
         r2(a.retrofitCostInr), r2(a.annualSavingsInr), r2(a.simplePaybackMonths), r2(a.npv5YrInr), r2(a.npvLifeInr), a.notEconomic
       ]);
