@@ -250,3 +250,20 @@ def test_dashboard_plan_package_and_band():
 def test_assumptions_have_sources():
     assert len(jp.ASSUMPTIONS) >= 15
     assert all(x["item"] and x["value"] and x["source"] for x in jp.ASSUMPTIONS)
+
+
+# ------------------------------------------------------------------------------
+# Tariffs (MERC orders)
+# ------------------------------------------------------------------------------
+
+def test_default_tariff_is_cited_msedcl_ht2():
+    b = jp.load_building_defaults()
+    t = jp.TARIFFS[jp.DEFAULT_UTILITY]
+    assert b["utility"] == jp.DEFAULT_UTILITY
+    assert b["electricityTariff"] == t["rate"]
+    assert t["rate"] == pytest.approx(t["energy"] + t["wheeling"])
+
+
+def test_tariffs_match_engine_ts():
+    ts = jp.parse_ts_export(jp.ENGINE_TS, "TARIFFS", opener="{")
+    assert {k: v["rate"] for k, v in ts.items()} == {k: v["rate"] for k, v in jp.TARIFFS.items()}

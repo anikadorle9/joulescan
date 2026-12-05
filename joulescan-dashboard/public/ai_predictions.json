@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T08:59:18.319398Z",
+  "generated_at": "2026-12-05T09:50:36.725782Z",
   "source_of_truth": "Rule-based physics and decision rules (joulescan_physics.py). ML values are surrogate estimates only.",
   "model_info": {
     "trained_on": "synthetic data",
@@ -23,68 +23,68 @@
       "Solar_Irradiance_kWh_m2_yr"
     ],
     "priority": {
-      "accuracy": 0.9277,
-      "majority_baseline_accuracy": 0.4788,
+      "accuracy": 0.9127,
+      "majority_baseline_accuracy": 0.4214,
       "majority_class": "P3 (>24 mo)",
-      "macro_f1": 0.9304,
-      "cv_macro_f1": 0.9219,
+      "macro_f1": 0.91,
+      "cv_macro_f1": 0.9255,
       "per_class": {
         "P1 (<12 mo)": {
-          "precision": 0.984375,
-          "recall": 0.9130434782608695,
-          "f1": 0.9473684210526315,
-          "support": 69
+          "precision": 0.8627450980392157,
+          "recall": 0.9565217391304348,
+          "f1": 0.9072164948453608,
+          "support": 92
         },
         "P2 (12-24 mo)": {
-          "precision": 0.84472049689441,
-          "recall": 0.9714285714285714,
-          "f1": 0.9036544850498339,
+          "precision": 0.8776978417266187,
+          "recall": 0.8714285714285714,
+          "f1": 0.8745519713261649,
           "support": 140
         },
         "P3 (>24 mo)": {
-          "precision": 0.9829545454545454,
-          "recall": 0.9010416666666666,
-          "f1": 0.9402173913043478,
-          "support": 192
+          "precision": 0.975,
+          "recall": 0.9230769230769231,
+          "f1": 0.9483282674772037,
+          "support": 169
         }
       }
     },
     "severity": {
-      "accuracy": 0.8329,
-      "majority_baseline_accuracy": 0.5112,
+      "accuracy": 0.8279,
+      "majority_baseline_accuracy": 0.5087,
       "majority_class": "Low",
-      "macro_f1": 0.8132,
-      "cv_macro_f1": 0.796,
+      "macro_f1": 0.8143,
+      "cv_macro_f1": 0.802,
       "per_class": {
         "High": {
-          "precision": 0.8148148148148148,
-          "recall": 0.7586206896551724,
-          "f1": 0.7857142857142857,
-          "support": 58
+          "precision": 0.8333333333333334,
+          "recall": 0.8,
+          "f1": 0.8163265306122449,
+          "support": 75
         },
         "Low": {
-          "precision": 0.8894230769230769,
-          "recall": 0.9024390243902439,
-          "f1": 0.8958837772397095,
-          "support": 205
+          "precision": 0.9128205128205128,
+          "recall": 0.8725490196078431,
+          "f1": 0.8922305764411027,
+          "support": 204
         },
         "Medium": {
-          "precision": 0.7553956834532374,
-          "recall": 0.7608695652173914,
-          "f1": 0.7581227436823105,
-          "support": 138
+          "precision": 0.7014925373134329,
+          "recall": 0.7704918032786885,
+          "f1": 0.734375,
+          "support": 122
         }
       }
     },
     "regression_r2": {
-      "Extra_Heat_Gain_kW": 0.9526,
-      "Annual_Energy_Waste_kWh": 0.9323,
-      "Annual_Savings_INR": 0.9644,
-      "Payback_Period_Months": 0.9821,
-      "NPV_5Yr_INR": 0.9464,
-      "BRSR_CO2e_Reduction_t_yr": 0.9706
+      "Extra_Heat_Gain_kW": 0.964,
+      "Annual_Energy_Waste_kWh": 0.9179,
+      "Annual_Savings_INR": 0.9577,
+      "Payback_Period_Months": 0.9829,
+      "NPV_5Yr_INR": 0.9339,
+      "BRSR_CO2e_Reduction_t_yr": 0.9626
     },
-    "regression_mean_r2": 0.9581
+    "regression_mean_r2": 0.9532
   },
   "assumptions": {
     "accessOverhead": 0.25,
@@ -214,8 +214,18 @@
     },
     {
       "item": "Electricity tariff",
-      "value": "Rs 13.5/kWh all-in marginal (editable)",
-      "source": "ASSUMPTION, to verify against the MERC tariff order (energy + wheeling + FAC + electricity duty) for the target utility and category"
+      "value": "Rs 14.53/kWh: MSEDCL HT II Commercial, energy 13.72 + wheeling 0.81 (editable; AEML Mumbai HT II Rs 6.54 selectable)",
+      "source": "MERC Order Case No. 75 of 2025 (25 Mar 2026), FY 2026-27; AEML: MERC Case No. 211 of 2024, Table 6-53"
+    },
+    {
+      "item": "Fuel adjustment and duty",
+      "value": "Not added (conservative)",
+      "source": "MSEDCL FAC filing March 2025: FAC leviable nil (FAC fund in surplus); electricity duty set by the state, excluded"
+    },
+    {
+      "item": "Pilot building",
+      "value": "IT-park office tower, Airoli-Ghansoli corridor, Navi Mumbai (MSEDCL area)",
+      "source": "Pilot simulation; Mumbai TMYx weather (Santacruz, ~20 km)"
     },
     {
       "item": "Tariff escalation",
@@ -264,7 +274,8 @@
     "chillerCop": 2.8,
     "schedule": "office",
     "tInside": 24,
-    "electricityTariff": 13.5,
+    "utility": "msedcl_ht2",
+    "electricityTariff": 14.53,
     "tariffEscalationRate": 0.05,
     "discountRate": 0.08,
     "accessOverhead": 0.25,
@@ -273,24 +284,24 @@
     "budgetInr": null
   },
   "portfolio": {
-    "scope": "recommended package: 5 of 8 fixes with payback <= 36 months",
-    "packageDefects": 5,
-    "paybackLowMonths": 18.8,
-    "paybackHighMonths": 28.3,
+    "scope": "recommended package: 6 of 8 fixes with payback <= 36 months",
+    "packageDefects": 6,
+    "paybackLowMonths": 18.1,
+    "paybackHighMonths": 27.1,
     "allDefects": {
       "count": 8,
       "capexInr": 1726769.0,
-      "annualSavingsInr": 732336.0,
-      "simplePaybackMonths": 28.3,
-      "npv5YrInr": 1480477.0,
+      "annualSavingsInr": 788210.0,
+      "simplePaybackMonths": 26.3,
+      "npv5YrInr": 1725178.0,
       "co2eReductionTPerYear": 39.06
     },
-    "totalRetrofitCapexInr": 1194203.0,
-    "annualSavingsInr": 633593.0,
-    "annualKwhSaved": 46933.0,
-    "simplePaybackMonths": 22.6,
-    "npv5YrInr": 1580599.0,
-    "co2eReductionTPerYear": 33.79,
+    "totalRetrofitCapexInr": 1298978.0,
+    "annualSavingsInr": 718677.0,
+    "annualKwhSaved": 49462.0,
+    "simplePaybackMonths": 21.7,
+    "npv5YrInr": 1848451.0,
+    "co2eReductionTPerYear": 35.61,
     "totalHeatGainKw": 40.983
   },
   "retrofit_plan": [
@@ -300,10 +311,10 @@
       "defectType": "Air Infiltration",
       "product": "Raven RP78 High-Performance Brush & Sweep Draft Excluders",
       "capexInr": 48628.0,
-      "annualSavingsInr": 66981.0,
-      "paybackMonths": 8.7,
-      "paybackLowMonths": 7.3,
-      "paybackHighMonths": 10.9,
+      "annualSavingsInr": 72091.0,
+      "paybackMonths": 8.1,
+      "paybackLowMonths": 6.7,
+      "paybackHighMonths": 10.1,
       "priority": "P1 (<12 mo)",
       "priorityRange": [
         "P1 (<12 mo)"
@@ -312,7 +323,7 @@
       "notEconomic": false,
       "inPackage": true,
       "cumulativeCapexInr": 48628.0,
-      "cumulativeSavingsInr": 66981.0
+      "cumulativeSavingsInr": 72091.0
     },
     {
       "rank": 2,
@@ -320,10 +331,10 @@
       "defectType": "Window Seal",
       "product": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
       "capexInr": 93150.0,
-      "annualSavingsInr": 102737.0,
-      "paybackMonths": 10.9,
-      "paybackLowMonths": 9.1,
-      "paybackHighMonths": 13.6,
+      "annualSavingsInr": 110576.0,
+      "paybackMonths": 10.1,
+      "paybackLowMonths": 8.4,
+      "paybackHighMonths": 12.6,
       "priority": "P1 (<12 mo)",
       "priorityRange": [
         "P1 (<12 mo)",
@@ -333,7 +344,7 @@
       "notEconomic": false,
       "inPackage": true,
       "cumulativeCapexInr": 141778.0,
-      "cumulativeSavingsInr": 169718.0
+      "cumulativeSavingsInr": 182667.0
     },
     {
       "rank": 3,
@@ -341,10 +352,10 @@
       "defectType": "Uninsulated Roof",
       "product": "STP ShaliCryl 250 Solar Reflective Roof Membrane",
       "capexInr": 386925.0,
-      "annualSavingsInr": 198735.0,
-      "paybackMonths": 23.4,
-      "paybackLowMonths": 19.5,
-      "paybackHighMonths": 29.2,
+      "annualSavingsInr": 213898.0,
+      "paybackMonths": 21.7,
+      "paybackLowMonths": 18.1,
+      "paybackHighMonths": 27.1,
       "priority": "P2 (12-24 mo)",
       "priorityRange": [
         "P2 (12-24 mo)",
@@ -354,7 +365,7 @@
       "notEconomic": false,
       "inPackage": true,
       "cumulativeCapexInr": 528703.0,
-      "cumulativeSavingsInr": 368454.0
+      "cumulativeSavingsInr": 396565.0
     },
     {
       "rank": 4,
@@ -362,19 +373,20 @@
       "defectType": "Glazing Degradation",
       "product": "Garware Suncontrol Sun-Barrier Neutral 50",
       "capexInr": 620000.0,
-      "annualSavingsInr": 249708.0,
-      "paybackMonths": 29.8,
-      "paybackLowMonths": 24.8,
-      "paybackHighMonths": 37.2,
+      "annualSavingsInr": 268760.0,
+      "paybackMonths": 27.7,
+      "paybackLowMonths": 23.1,
+      "paybackHighMonths": 34.6,
       "priority": "P3 (>24 mo)",
       "priorityRange": [
+        "P2 (12-24 mo)",
         "P3 (>24 mo)"
       ],
       "severity": "Medium",
       "notEconomic": false,
       "inPackage": true,
       "cumulativeCapexInr": 1148703.0,
-      "cumulativeSavingsInr": 618162.0
+      "cumulativeSavingsInr": 665326.0
     },
     {
       "rank": 5,
@@ -382,10 +394,10 @@
       "defectType": "Moisture Ingress",
       "product": "Dr. Fixit Raincoat Select Elastomeric Exterior Shield",
       "capexInr": 45500.0,
-      "annualSavingsInr": 15430.0,
-      "paybackMonths": 35.4,
-      "paybackLowMonths": 29.5,
-      "paybackHighMonths": 44.2,
+      "annualSavingsInr": 16608.0,
+      "paybackMonths": 32.9,
+      "paybackLowMonths": 27.4,
+      "paybackHighMonths": 41.1,
       "priority": "P3 (>24 mo)",
       "priorityRange": [
         "P3 (>24 mo)"
@@ -394,7 +406,7 @@
       "notEconomic": false,
       "inPackage": true,
       "cumulativeCapexInr": 1194203.0,
-      "cumulativeSavingsInr": 633593.0
+      "cumulativeSavingsInr": 681933.0
     },
     {
       "rank": 6,
@@ -402,19 +414,19 @@
       "defectType": "Thermal Bridge",
       "product": "SikaBond®-58 Façade Structural Acoustic Adhesive",
       "capexInr": 104775.0,
-      "annualSavingsInr": 34139.0,
-      "paybackMonths": 36.8,
-      "paybackLowMonths": 30.7,
-      "paybackHighMonths": 46.0,
+      "annualSavingsInr": 36744.0,
+      "paybackMonths": 34.2,
+      "paybackLowMonths": 28.5,
+      "paybackHighMonths": 42.8,
       "priority": "P3 (>24 mo)",
       "priorityRange": [
         "P3 (>24 mo)"
       ],
       "severity": "Medium",
       "notEconomic": false,
-      "inPackage": false,
+      "inPackage": true,
       "cumulativeCapexInr": 1298978.0,
-      "cumulativeSavingsInr": 667732.0
+      "cumulativeSavingsInr": 718677.0
     },
     {
       "rank": 7,
@@ -422,10 +434,10 @@
       "defectType": "Thermal Bridge",
       "product": "SikaBond®-58 Façade Structural Acoustic Adhesive",
       "capexInr": 39291.0,
-      "annualSavingsInr": 11093.0,
-      "paybackMonths": 42.5,
-      "paybackLowMonths": 35.4,
-      "paybackHighMonths": 53.1,
+      "annualSavingsInr": 11940.0,
+      "paybackMonths": 39.5,
+      "paybackLowMonths": 32.9,
+      "paybackHighMonths": 49.4,
       "priority": "P3 (>24 mo)",
       "priorityRange": [
         "P3 (>24 mo)"
@@ -434,7 +446,7 @@
       "notEconomic": false,
       "inPackage": false,
       "cumulativeCapexInr": 1338269.0,
-      "cumulativeSavingsInr": 678825.0
+      "cumulativeSavingsInr": 730617.0
     },
     {
       "rank": 8,
@@ -442,10 +454,10 @@
       "defectType": "Insulation Gap",
       "product": "Twiga Insul Glasswool Acoustic & Thermal Blanket (FRP Faced)",
       "capexInr": 388500.0,
-      "annualSavingsInr": 53510.0,
-      "paybackMonths": 87.1,
-      "paybackLowMonths": 72.6,
-      "paybackHighMonths": 108.9,
+      "annualSavingsInr": 57593.0,
+      "paybackMonths": 80.9,
+      "paybackLowMonths": 67.5,
+      "paybackHighMonths": 101.2,
       "priority": "P3 (>24 mo)",
       "priorityRange": [
         "P3 (>24 mo)"
@@ -454,7 +466,7 @@
       "notEconomic": false,
       "inPackage": false,
       "cumulativeCapexInr": 1726769.0,
-      "cumulativeSavingsInr": 732336.0
+      "cumulativeSavingsInr": 788210.0
     }
   ],
   "anomaly_predictions": {
@@ -470,13 +482,13 @@
       "heatGainKw": 8.196,
       "latentHeatGainKw": 6.275,
       "annualEnergyWasteKwh": 7610.0,
-      "annualWasteInr": 102737.0,
+      "annualWasteInr": 110576.0,
       "annualEnergySavedKwh": 7610.0,
       "solarHeatSavedKwhTh": 0.0,
-      "annualSavingsInr": 102737.0,
-      "paybackMonths": 10.9,
-      "npv5YrInr": 356786.0,
-      "npvLifeInr": 1381954.0,
+      "annualSavingsInr": 110576.0,
+      "paybackMonths": 10.1,
+      "npv5YrInr": 391115.0,
+      "npvLifeInr": 1494499.0,
       "co2eReductionT": 5.479,
       "retrofitProductId": "RET-05-PROD",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
@@ -490,82 +502,82 @@
           "productId": "RET-05-PROD",
           "product": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
           "capexInr": 93150.0,
-          "annualSavingsInr": 102737.0,
-          "paybackMonths": 10.9,
-          "npv5YrInr": 356786.0,
-          "npvLifeInr": 1381954.0,
+          "annualSavingsInr": 110576.0,
+          "paybackMonths": 10.1,
+          "npv5YrInr": 391115.0,
+          "npvLifeInr": 1494499.0,
           "economic": true
         },
         {
           "productId": "RET-08-PROD",
           "product": "Bostik 6S Silicone Architectural Glazing Compound",
           "capexInr": 82369.0,
-          "annualSavingsInr": 87629.0,
-          "paybackMonths": 11.3,
-          "npv5YrInr": 301400.0,
-          "npvLifeInr": 924299.0,
+          "annualSavingsInr": 94315.0,
+          "paybackMonths": 10.5,
+          "npv5YrInr": 330680.0,
+          "npvLifeInr": 1001104.0,
           "economic": true
         },
         {
           "productId": "RET-07-PROD",
           "product": "Wacker SilStop 200 Façade Expansion Joint Sealant",
           "capexInr": 86250.0,
-          "annualSavingsInr": 90651.0,
-          "paybackMonths": 11.4,
-          "npv5YrInr": 310752.0,
-          "npvLifeInr": 1115615.0,
+          "annualSavingsInr": 97567.0,
+          "paybackMonths": 10.6,
+          "npv5YrInr": 341042.0,
+          "npvLifeInr": 1207313.0,
           "economic": true
         },
         {
           "productId": "RET-06-PROD",
           "product": "Sikasil® WS-605 S High-Movement Façade Sealant",
           "capexInr": 100050.0,
-          "annualSavingsInr": 96694.0,
-          "paybackMonths": 12.4,
-          "npv5YrInr": 323419.0,
-          "npvLifeInr": 1288283.0,
+          "annualSavingsInr": 104071.0,
+          "paybackMonths": 11.5,
+          "npv5YrInr": 355728.0,
+          "npvLifeInr": 1394208.0,
           "economic": true
         },
         {
           "productId": "RET-30-PROD",
           "product": "Dow Corning 121 Structural Glazing Fast-Cure Sealant",
           "capexInr": 121181.0,
-          "annualSavingsInr": 99716.0,
-          "paybackMonths": 14.6,
-          "npv5YrInr": 315521.0,
-          "npvLifeInr": 1310537.0,
+          "annualSavingsInr": 107324.0,
+          "paybackMonths": 13.5,
+          "npv5YrInr": 348840.0,
+          "npvLifeInr": 1419772.0,
           "economic": true
         },
         {
           "productId": "RET-25-PROD",
           "product": "Schlegel Q-Lon Polyurethane Foam Gaskets",
           "capexInr": 165600.0,
-          "annualSavingsInr": 78564.0,
-          "paybackMonths": 25.3,
-          "npv5YrInr": 178469.0,
-          "npvLifeInr": 736930.0,
+          "annualSavingsInr": 84558.0,
+          "paybackMonths": 23.5,
+          "npv5YrInr": 204720.0,
+          "npvLifeInr": 805790.0,
           "economic": true
         },
         {
           "productId": "RET-23-PROD",
           "product": "3M VHB™ 4991 Structural Glazing Tape",
           "capexInr": 243225.0,
-          "annualSavingsInr": 66477.0,
-          "paybackMonths": 43.9,
-          "npv5YrInr": 47910.0,
-          "npvLifeInr": 876986.0,
+          "annualSavingsInr": 71549.0,
+          "paybackMonths": 40.8,
+          "npv5YrInr": 70123.0,
+          "npvLifeInr": 962453.0,
           "economic": true
         }
       ],
       "ml_estimates": {
         "priority": "P1 (<12 mo)",
         "severity": "High",
-        "Extra_Heat_Gain_kW": 7.44,
-        "Annual_Energy_Waste_kWh": 6533.71,
-        "Annual_Savings_INR": 90100.35,
-        "Payback_Period_Months": 16.53,
-        "NPV_5Yr_INR": 315638.78,
-        "BRSR_CO2e_Reduction_t_yr": 5.09
+        "Extra_Heat_Gain_kW": 6.94,
+        "Annual_Energy_Waste_kWh": 6771.25,
+        "Annual_Savings_INR": 96061.48,
+        "Payback_Period_Months": 12.64,
+        "NPV_5Yr_INR": 353076.09,
+        "BRSR_CO2e_Reduction_t_yr": 4.63
       }
     },
     "ANOM-02": {
@@ -580,13 +592,13 @@
       "heatGainKw": 4.842,
       "latentHeatGainKw": 0.0,
       "annualEnergyWasteKwh": 4496.0,
-      "annualWasteInr": 60692.0,
+      "annualWasteInr": 65323.0,
       "annualEnergySavedKwh": 2529.0,
       "solarHeatSavedKwhTh": 0.0,
-      "annualSavingsInr": 34139.0,
-      "paybackMonths": 36.8,
-      "npv5YrInr": 44738.0,
-      "npvLifeInr": 385399.0,
+      "annualSavingsInr": 36744.0,
+      "paybackMonths": 34.2,
+      "npv5YrInr": 56145.0,
+      "npvLifeInr": 422798.0,
       "co2eReductionT": 1.821,
       "retrofitProductId": "RET-36-PROD",
       "retrofitProduct": "SikaBond®-58 Façade Structural Acoustic Adhesive",
@@ -600,72 +612,72 @@
           "productId": "RET-36-PROD",
           "product": "SikaBond®-58 Façade Structural Acoustic Adhesive",
           "capexInr": 104775.0,
-          "annualSavingsInr": 34139.0,
-          "paybackMonths": 36.8,
-          "npv5YrInr": 44738.0,
-          "npvLifeInr": 385399.0,
+          "annualSavingsInr": 36744.0,
+          "paybackMonths": 34.2,
+          "npv5YrInr": 56145.0,
+          "npvLifeInr": 422798.0,
           "economic": true
         },
         {
           "productId": "RET-28-PROD",
           "product": "Supreme Industries INSUshield Closed Cell PE Insulation",
           "capexInr": 151500.0,
-          "annualSavingsInr": 35404.0,
-          "paybackMonths": 51.4,
-          "npv5YrInr": 3550.0,
-          "npvLifeInr": 255214.0,
+          "annualSavingsInr": 38105.0,
+          "paybackMonths": 47.7,
+          "npv5YrInr": 15380.0,
+          "npvLifeInr": 286245.0,
           "economic": true
         },
         {
           "productId": "RET-10-PROD",
           "product": "Armaflex® Class O Continuous Nitrile Thermal Decoupler",
           "capexInr": 255000.0,
-          "annualSavingsInr": 42990.0,
-          "paybackMonths": 71.2,
-          "npv5YrInr": -66725.0,
-          "npvLifeInr": 362256.0,
+          "annualSavingsInr": 46270.0,
+          "paybackMonths": 66.1,
+          "npv5YrInr": -52360.0,
+          "npvLifeInr": 409351.0,
           "economic": true
         },
         {
           "productId": "RET-09-PROD",
           "product": "Spaceloft® 10mm Flexible Aerogel Insulation Blanket",
           "capexInr": 667500.0,
-          "annualSavingsInr": 60692.0,
-          "paybackMonths": 132.0,
-          "npv5YrInr": -401699.0,
-          "npvLifeInr": 486660.0,
+          "annualSavingsInr": 65323.0,
+          "paybackMonths": 122.6,
+          "npv5YrInr": -381420.0,
+          "npvLifeInr": 574719.0,
           "economic": true
         },
         {
           "productId": "RET-31-PROD",
           "product": "Armacell ArmaGel HT Aerogel Insulation (10mm)",
           "capexInr": 640500.0,
-          "annualSavingsInr": 58164.0,
-          "paybackMonths": 132.1,
-          "npv5YrInr": -385774.0,
-          "npvLifeInr": 339617.0,
+          "annualSavingsInr": 62601.0,
+          "paybackMonths": 122.8,
+          "npv5YrInr": -366340.0,
+          "npvLifeInr": 414396.0,
           "economic": true
         },
         {
           "productId": "RET-11-PROD",
           "product": "Technoform Bautec Polyamide 6.6 Thermal Break Strips",
           "capexInr": 569250.0,
-          "annualSavingsInr": 46784.0,
-          "paybackMonths": 146.0,
-          "npv5YrInr": -364362.0,
-          "npvLifeInr": 219105.0,
+          "annualSavingsInr": 50353.0,
+          "paybackMonths": 135.7,
+          "npv5YrInr": -348730.0,
+          "npvLifeInr": 279253.0,
           "economic": true
         }
       ],
       "ml_estimates": {
         "priority": "P3 (>24 mo)",
         "severity": "Medium",
-        "Extra_Heat_Gain_kW": 3.95,
-        "Annual_Energy_Waste_kWh": 3822.74,
-        "Annual_Savings_INR": 34820.91,
-        "Payback_Period_Months": 36.96,
-        "NPV_5Yr_INR": 72169.75,
-        "BRSR_CO2e_Reduction_t_yr": 1.72
+        "Extra_Heat_Gain_kW": 3.74,
+        "Annual_Energy_Waste_kWh": 3891.59,
+        "Annual_Savings_INR": 35512.7,
+        "Payback_Period_Months": 33.47,
+        "NPV_5Yr_INR": 74935.76,
+        "BRSR_CO2e_Reduction_t_yr": 1.69
       }
     },
     "ANOM-03": {
@@ -680,13 +692,13 @@
       "heatGainKw": 6.87,
       "latentHeatGainKw": 5.26,
       "annualEnergyWasteKwh": 6379.0,
-      "annualWasteInr": 86118.0,
+      "annualWasteInr": 92689.0,
       "annualEnergySavedKwh": 4962.0,
       "solarHeatSavedKwhTh": 0.0,
-      "annualSavingsInr": 66981.0,
-      "paybackMonths": 8.7,
-      "npv5YrInr": 244713.0,
-      "npvLifeInr": 591799.0,
+      "annualSavingsInr": 72091.0,
+      "paybackMonths": 8.1,
+      "npv5YrInr": 267093.0,
+      "npvLifeInr": 640662.0,
       "co2eReductionT": 3.572,
       "retrofitProductId": "RET-20-PROD",
       "retrofitProduct": "Raven RP78 High-Performance Brush & Sweep Draft Excluders",
@@ -700,42 +712,42 @@
           "productId": "RET-20-PROD",
           "product": "Raven RP78 High-Performance Brush & Sweep Draft Excluders",
           "capexInr": 48628.0,
-          "annualSavingsInr": 66981.0,
-          "paybackMonths": 8.7,
-          "npv5YrInr": 244713.0,
-          "npvLifeInr": 591799.0,
+          "annualSavingsInr": 72091.0,
+          "paybackMonths": 8.1,
+          "npv5YrInr": 267093.0,
+          "npvLifeInr": 640662.0,
           "economic": true
         },
         {
           "productId": "RET-35-PROD",
           "product": "Tremco Illbruck TP600 Compriband Expanding Joint Tape",
           "capexInr": 112418.0,
-          "annualSavingsInr": 57412.0,
-          "paybackMonths": 23.5,
-          "npv5YrInr": 139017.0,
-          "npvLifeInr": 711904.0,
+          "annualSavingsInr": 61792.0,
+          "paybackMonths": 21.8,
+          "npv5YrInr": 158200.0,
+          "npvLifeInr": 774797.0,
           "economic": true
         },
         {
           "productId": "RET-19-PROD",
           "product": "EnerSEAL Pro Automated Infiltration Air Barrier",
           "capexInr": 254362.0,
-          "annualSavingsInr": 86118.0,
-          "paybackMonths": 35.4,
-          "npv5YrInr": 122790.0,
-          "npvLifeInr": 734949.0,
+          "annualSavingsInr": 92689.0,
+          "paybackMonths": 32.9,
+          "npv5YrInr": 151565.0,
+          "npvLifeInr": 810430.0,
           "economic": true
         }
       ],
       "ml_estimates": {
         "priority": "P1 (<12 mo)",
         "severity": "High",
-        "Extra_Heat_Gain_kW": 5.88,
-        "Annual_Energy_Waste_kWh": 6542.16,
-        "Annual_Savings_INR": 56453.13,
-        "Payback_Period_Months": 13.36,
-        "NPV_5Yr_INR": 206851.28,
-        "BRSR_CO2e_Reduction_t_yr": 3.05
+        "Extra_Heat_Gain_kW": 6.34,
+        "Annual_Energy_Waste_kWh": 5800.41,
+        "Annual_Savings_INR": 73629.78,
+        "Payback_Period_Months": 10.94,
+        "NPV_5Yr_INR": 254604.4,
+        "BRSR_CO2e_Reduction_t_yr": 3.45
       }
     },
     "ANOM-04": {
@@ -750,13 +762,13 @@
       "heatGainKw": 4.825,
       "latentHeatGainKw": 0.0,
       "annualEnergyWasteKwh": 4481.0,
-      "annualWasteInr": 60490.0,
+      "annualWasteInr": 65105.0,
       "annualEnergySavedKwh": 3964.0,
       "solarHeatSavedKwhTh": 0.0,
-      "annualSavingsInr": 53510.0,
-      "paybackMonths": 87.1,
-      "npv5YrInr": -154152.0,
-      "npvLifeInr": 320952.0,
+      "annualSavingsInr": 57593.0,
+      "paybackMonths": 80.9,
+      "npv5YrInr": -136272.0,
+      "npvLifeInr": 375081.0,
       "co2eReductionT": 2.854,
       "retrofitProductId": "RET-13-PROD",
       "retrofitProduct": "Twiga Insul Glasswool Acoustic & Thermal Blanket (FRP Faced)",
@@ -770,72 +782,72 @@
           "productId": "RET-13-PROD",
           "product": "Twiga Insul Glasswool Acoustic & Thermal Blanket (FRP Faced)",
           "capexInr": 388500.0,
-          "annualSavingsInr": 53510.0,
-          "paybackMonths": 87.1,
-          "npv5YrInr": -154152.0,
-          "npvLifeInr": 320952.0,
+          "annualSavingsInr": 57593.0,
+          "paybackMonths": 80.9,
+          "npv5YrInr": -136272.0,
+          "npvLifeInr": 375081.0,
           "economic": true
         },
         {
           "productId": "RET-24-PROD",
           "product": "Lloyd Rockwool Acoustic & Thermal Building Blanket",
           "capexInr": 448875.0,
-          "annualSavingsInr": 55837.0,
-          "paybackMonths": 96.5,
-          "npv5YrInr": -204338.0,
-          "npvLifeInr": 352833.0,
+          "annualSavingsInr": 60097.0,
+          "paybackMonths": 89.6,
+          "npv5YrInr": -185681.0,
+          "npvLifeInr": 414000.0,
           "economic": true
         },
         {
           "productId": "RET-34-PROD",
           "product": "Huntsman DALTOTHERM Polyurethane Pour-in-Place Foam",
           "capexInr": 538125.0,
-          "annualSavingsInr": 64213.0,
-          "paybackMonths": 100.6,
-          "npv5YrInr": -256908.0,
-          "npvLifeInr": 383839.0,
+          "annualSavingsInr": 69112.0,
+          "paybackMonths": 93.4,
+          "npv5YrInr": -235452.0,
+          "npvLifeInr": 454181.0,
           "economic": true
         },
         {
           "productId": "RET-12-PROD",
           "product": "Conrock 60 Non-Combustible Rigid Mineral Wool Board",
           "capexInr": 559125.0,
-          "annualSavingsInr": 60490.0,
-          "paybackMonths": 110.9,
-          "npv5YrInr": -294210.0,
-          "npvLifeInr": 460197.0,
+          "annualSavingsInr": 65105.0,
+          "paybackMonths": 103.1,
+          "npv5YrInr": -273998.0,
+          "npvLifeInr": 537967.0,
           "economic": true
         },
         {
           "productId": "RET-14-PROD",
           "product": "Saint-Gobain ISOVER ClimaCover Thermal Slab",
           "capexInr": 609000.0,
-          "annualSavingsInr": 62817.0,
-          "paybackMonths": 116.3,
-          "npv5YrInr": -333896.0,
-          "npvLifeInr": 449527.0,
+          "annualSavingsInr": 67609.0,
+          "paybackMonths": 108.1,
+          "npv5YrInr": -312907.0,
+          "npvLifeInr": 530288.0,
           "economic": true
         },
         {
           "productId": "RET-38-PROD",
           "product": "Alstone ThermalBreak Spandrel Insulated Sandwich Panel",
           "capexInr": 879375.0,
-          "annualSavingsInr": 64213.0,
-          "paybackMonths": 164.3,
-          "npv5YrInr": -598158.0,
-          "npvLifeInr": 202674.0,
+          "annualSavingsInr": 69112.0,
+          "paybackMonths": 152.7,
+          "npv5YrInr": -576702.0,
+          "npvLifeInr": 285231.0,
           "economic": true
         }
       ],
       "ml_estimates": {
         "priority": "P3 (>24 mo)",
         "severity": "Medium",
-        "Extra_Heat_Gain_kW": 4.54,
-        "Annual_Energy_Waste_kWh": 4032.8,
-        "Annual_Savings_INR": 55517.84,
-        "Payback_Period_Months": 90.73,
-        "NPV_5Yr_INR": -128989.02,
-        "BRSR_CO2e_Reduction_t_yr": 2.89
+        "Extra_Heat_Gain_kW": 4.63,
+        "Annual_Energy_Waste_kWh": 3980.39,
+        "Annual_Savings_INR": 53744.22,
+        "Payback_Period_Months": 80.42,
+        "NPV_5Yr_INR": -121566.35,
+        "BRSR_CO2e_Reduction_t_yr": 2.81
       }
     },
     "ANOM-05": {
@@ -850,13 +862,13 @@
       "heatGainKw": 2.511,
       "latentHeatGainKw": 0.0,
       "annualEnergyWasteKwh": 2331.0,
-      "annualWasteInr": 31474.0,
+      "annualWasteInr": 33876.0,
       "annualEnergySavedKwh": 18497.0,
       "solarHeatSavedKwhTh": 46830.0,
-      "annualSavingsInr": 249708.0,
-      "paybackMonths": 29.8,
-      "npv5YrInr": 473591.0,
-      "npvLifeInr": 1423502.0,
+      "annualSavingsInr": 268760.0,
+      "paybackMonths": 27.7,
+      "npv5YrInr": 557028.0,
+      "npvLifeInr": 1579413.0,
       "co2eReductionT": 13.318,
       "retrofitProductId": "RET-03-PROD",
       "retrofitProduct": "Garware Suncontrol Sun-Barrier Neutral 50",
@@ -870,72 +882,72 @@
           "productId": "RET-03-PROD",
           "product": "Garware Suncontrol Sun-Barrier Neutral 50",
           "capexInr": 620000.0,
-          "annualSavingsInr": 249708.0,
-          "paybackMonths": 29.8,
-          "npv5YrInr": 473591.0,
-          "npvLifeInr": 1423502.0,
+          "annualSavingsInr": 268760.0,
+          "paybackMonths": 27.7,
+          "npv5YrInr": 557028.0,
+          "npvLifeInr": 1579413.0,
           "economic": true
         },
         {
           "productId": "RET-01-PROD",
           "product": "Prestige 70 Spectrally Selective Optical Solar Film",
           "capexInr": 880000.0,
-          "annualSavingsInr": 298315.0,
-          "paybackMonths": 35.4,
-          "npv5YrInr": 426461.0,
-          "npvLifeInr": 2546989.0,
+          "annualSavingsInr": 321075.0,
+          "paybackMonths": 32.9,
+          "npv5YrInr": 526139.0,
+          "npvLifeInr": 2808455.0,
           "economic": true
         },
         {
           "productId": "RET-33-PROD",
           "product": "3M Thinsulate Window Film Climate Control 75",
           "capexInr": 1220000.0,
-          "annualSavingsInr": 344906.0,
-          "paybackMonths": 42.4,
-          "npv5YrInr": 290508.0,
-          "npvLifeInr": 2742228.0,
+          "annualSavingsInr": 371221.0,
+          "paybackMonths": 39.4,
+          "npv5YrInr": 405754.0,
+          "npvLifeInr": 3044531.0,
           "economic": true
         },
         {
           "productId": "RET-02-PROD",
           "product": "Sun Ban Cool-Lite ST 120 Reflective Architectural Glazing",
           "capexInr": 1620000.0,
-          "annualSavingsInr": 363670.0,
-          "paybackMonths": 53.5,
-          "npv5YrInr": -27317.0,
-          "npvLifeInr": 4508221.0,
+          "annualSavingsInr": 391417.0,
+          "paybackMonths": 49.7,
+          "npv5YrInr": 94199.0,
+          "npvLifeInr": 4975782.0,
           "economic": true
         },
         {
           "productId": "RET-27-PROD",
           "product": "Saint-Gobain Glass CLIMAPLUS Ultra Low-E Coating",
           "capexInr": 1920000.0,
-          "annualSavingsInr": 427011.0,
-          "paybackMonths": 54.0,
-          "npv5YrInr": -49916.0,
-          "npvLifeInr": 5275585.0,
+          "annualSavingsInr": 459590.0,
+          "paybackMonths": 50.1,
+          "npv5YrInr": 92764.0,
+          "npvLifeInr": 5824581.0,
           "economic": true
         },
         {
           "productId": "RET-04-PROD",
           "product": "AIS Ecosense Essence Clear High-Performance DGU",
           "capexInr": 1820000.0,
-          "annualSavingsInr": 396222.0,
-          "paybackMonths": 55.1,
-          "npv5YrInr": -84757.0,
-          "npvLifeInr": 4856753.0,
+          "annualSavingsInr": 426452.0,
+          "paybackMonths": 51.2,
+          "npv5YrInr": 47635.0,
+          "npvLifeInr": 5366165.0,
           "economic": true
         }
       ],
       "ml_estimates": {
         "priority": "P3 (>24 mo)",
         "severity": "Low",
-        "Extra_Heat_Gain_kW": 2.24,
-        "Annual_Energy_Waste_kWh": 2528.26,
-        "Annual_Savings_INR": 224595.55,
-        "Payback_Period_Months": 31.4,
-        "NPV_5Yr_INR": 363253.66,
-        "BRSR_CO2e_Reduction_t_yr": 12.45
+        "Extra_Heat_Gain_kW": 2.37,
+        "Annual_Energy_Waste_kWh": 2700.22,
+        "Annual_Savings_INR": 259691.16,
+        "Payback_Period_Months": 29.51,
+        "NPV_5Yr_INR": 462301.69,
+        "BRSR_CO2e_Reduction_t_yr": 11.59
       }
     },
     "ANOM-06": {
@@ -950,13 +962,13 @@
       "heatGainKw": 1.61,
       "latentHeatGainKw": 0.0,
       "annualEnergyWasteKwh": 1495.0,
-      "annualWasteInr": 20178.0,
+      "annualWasteInr": 21718.0,
       "annualEnergySavedKwh": 1143.0,
       "solarHeatSavedKwhTh": 0.0,
-      "annualSavingsInr": 15430.0,
-      "paybackMonths": 35.4,
-      "npv5YrInr": 22077.0,
-      "npvLifeInr": 80776.0,
+      "annualSavingsInr": 16608.0,
+      "paybackMonths": 32.9,
+      "npv5YrInr": 27233.0,
+      "npvLifeInr": 90410.0,
       "co2eReductionT": 0.823,
       "retrofitProductId": "RET-32-PROD",
       "retrofitProduct": "Dr. Fixit Raincoat Select Elastomeric Exterior Shield",
@@ -970,52 +982,52 @@
           "productId": "RET-32-PROD",
           "product": "Dr. Fixit Raincoat Select Elastomeric Exterior Shield",
           "capexInr": 45500.0,
-          "annualSavingsInr": 15430.0,
-          "paybackMonths": 35.4,
-          "npv5YrInr": 22077.0,
-          "npvLifeInr": 80776.0,
+          "annualSavingsInr": 16608.0,
+          "paybackMonths": 32.9,
+          "npv5YrInr": 27233.0,
+          "npvLifeInr": 90410.0,
           "economic": true
         },
         {
           "productId": "RET-21-PROD",
           "product": "SikaTop® Seal-107 Polymer Cementitious Waterproof Slurry",
           "capexInr": 86938.0,
-          "annualSavingsInr": 20178.0,
-          "paybackMonths": 51.7,
-          "npv5YrInr": 1433.0,
-          "npvLifeInr": 144867.0,
+          "annualSavingsInr": 21718.0,
+          "paybackMonths": 48.0,
+          "npv5YrInr": 8175.0,
+          "npvLifeInr": 162553.0,
           "economic": true
         },
         {
           "productId": "RET-37-PROD",
           "product": "Kryton Krystol Mortar Admixture (KMA) Moisture Barrier",
           "capexInr": 74750.0,
-          "annualSavingsInr": 16617.0,
-          "paybackMonths": 54.0,
-          "npv5YrInr": -1975.0,
-          "npvLifeInr": 241256.0,
+          "annualSavingsInr": 17885.0,
+          "paybackMonths": 50.2,
+          "npv5YrInr": 3578.0,
+          "npvLifeInr": 265366.0,
           "economic": true
         },
         {
           "productId": "RET-22-PROD",
           "product": "Dr. Fixit Fastflex Heavy-Duty Façade Expansion Banding",
           "capexInr": 229856.0,
-          "annualSavingsInr": 18398.0,
-          "paybackMonths": 149.9,
-          "npv5YrInr": -149283.0,
-          "npvLifeInr": -18505.0,
+          "annualSavingsInr": 19802.0,
+          "paybackMonths": 139.3,
+          "npv5YrInr": -143136.0,
+          "npvLifeInr": -2380.0,
           "economic": false
         }
       ],
       "ml_estimates": {
         "priority": "P3 (>24 mo)",
         "severity": "Low",
-        "Extra_Heat_Gain_kW": 1.79,
-        "Annual_Energy_Waste_kWh": 1672.45,
-        "Annual_Savings_INR": 18847.33,
-        "Payback_Period_Months": 38.15,
-        "NPV_5Yr_INR": 50298.33,
-        "BRSR_CO2e_Reduction_t_yr": 0.8
+        "Extra_Heat_Gain_kW": 1.88,
+        "Annual_Energy_Waste_kWh": 1692.32,
+        "Annual_Savings_INR": 20057.13,
+        "Payback_Period_Months": 37.09,
+        "NPV_5Yr_INR": 22220.62,
+        "BRSR_CO2e_Reduction_t_yr": 0.97
       }
     },
     "ANOM-07": {
@@ -1030,13 +1042,13 @@
       "heatGainKw": 11.016,
       "latentHeatGainKw": 0.0,
       "annualEnergyWasteKwh": 10229.0,
-      "annualWasteInr": 138096.0,
+      "annualWasteInr": 148633.0,
       "annualEnergySavedKwh": 14721.0,
       "solarHeatSavedKwhTh": 15123.0,
-      "annualSavingsInr": 198735.0,
-      "paybackMonths": 23.4,
-      "npv5YrInr": 483432.0,
-      "npvLifeInr": 949748.0,
+      "annualSavingsInr": 213898.0,
+      "paybackMonths": 21.7,
+      "npv5YrInr": 549837.0,
+      "npvLifeInr": 1051732.0,
       "co2eReductionT": 10.599,
       "retrofitProductId": "RET-29-PROD",
       "retrofitProduct": "STP ShaliCryl 250 Solar Reflective Roof Membrane",
@@ -1050,72 +1062,72 @@
           "productId": "RET-29-PROD",
           "product": "STP ShaliCryl 250 Solar Reflective Roof Membrane",
           "capexInr": 386925.0,
-          "annualSavingsInr": 198735.0,
-          "paybackMonths": 23.4,
-          "npv5YrInr": 483432.0,
-          "npvLifeInr": 949748.0,
+          "annualSavingsInr": 213898.0,
+          "paybackMonths": 21.7,
+          "npv5YrInr": 549837.0,
+          "npvLifeInr": 1051732.0,
           "economic": true
         },
         {
           "productId": "RET-26-PROD",
           "product": "Asian Paints Apex Ultima Protek Duralife Anti-Thermal",
           "capexInr": 363825.0,
-          "annualSavingsInr": 182790.0,
-          "paybackMonths": 23.9,
-          "npv5YrInr": 436697.0,
-          "npvLifeInr": 726639.0,
+          "annualSavingsInr": 196736.0,
+          "paybackMonths": 22.2,
+          "npv5YrInr": 497774.0,
+          "npvLifeInr": 809838.0,
           "economic": true
         },
         {
           "productId": "RET-15-PROD",
           "product": "Dr. Fixit Newcoat Cool High-SRI (>105) Thermal Reflective Shield",
           "capexInr": 438900.0,
-          "annualSavingsInr": 217394.0,
-          "paybackMonths": 24.2,
-          "npv5YrInr": 513170.0,
-          "npvLifeInr": 1023266.0,
+          "annualSavingsInr": 233980.0,
+          "paybackMonths": 22.5,
+          "npv5YrInr": 585809.0,
+          "npvLifeInr": 1134824.0,
           "economic": true
         },
         {
           "productId": "RET-17-PROD",
           "product": "Berger WeatherCoat Kool & Seal Waterproofing Shield",
           "capexInr": 410025.0,
-          "annualSavingsInr": 201071.0,
-          "paybackMonths": 24.5,
-          "npv5YrInr": 470558.0,
-          "npvLifeInr": 942354.0,
+          "annualSavingsInr": 216412.0,
+          "paybackMonths": 22.7,
+          "npv5YrInr": 537744.0,
+          "npvLifeInr": 1045536.0,
           "economic": true
         },
         {
           "productId": "RET-16-PROD",
           "product": "SmartCare Damp Proof Ultra Heat-Reflective Roof Membrane",
           "capexInr": 467775.0,
-          "annualSavingsInr": 208547.0,
-          "paybackMonths": 26.9,
-          "npv5YrInr": 445550.0,
-          "npvLifeInr": 1238879.0,
+          "annualSavingsInr": 224458.0,
+          "paybackMonths": 25.0,
+          "npv5YrInr": 515234.0,
+          "npvLifeInr": 1369090.0,
           "economic": true
         },
         {
           "productId": "RET-18-PROD",
           "product": "Fosroc Brushbond Cool Roof & Elastomeric Coating",
           "capexInr": 513975.0,
-          "annualSavingsInr": 218996.0,
-          "paybackMonths": 28.2,
-          "npv5YrInr": 445112.0,
-          "npvLifeInr": 1278190.0,
+          "annualSavingsInr": 235705.0,
+          "paybackMonths": 26.2,
+          "npv5YrInr": 518287.0,
+          "npvLifeInr": 1414926.0,
           "economic": true
         }
       ],
       "ml_estimates": {
         "priority": "P2 (12-24 mo)",
         "severity": "High",
-        "Extra_Heat_Gain_kW": 12.23,
-        "Annual_Energy_Waste_kWh": 11467.21,
-        "Annual_Savings_INR": 205195.71,
-        "Payback_Period_Months": 25.27,
-        "NPV_5Yr_INR": 546269.58,
-        "BRSR_CO2e_Reduction_t_yr": 10.58
+        "Extra_Heat_Gain_kW": 11.79,
+        "Annual_Energy_Waste_kWh": 10999.99,
+        "Annual_Savings_INR": 216361.28,
+        "Payback_Period_Months": 23.87,
+        "NPV_5Yr_INR": 611369.5,
+        "BRSR_CO2e_Reduction_t_yr": 10.03
       }
     },
     "ANOM-08": {
@@ -1130,13 +1142,13 @@
       "heatGainKw": 1.114,
       "latentHeatGainKw": 0.0,
       "annualEnergyWasteKwh": 1035.0,
-      "annualWasteInr": 13970.0,
+      "annualWasteInr": 15035.0,
       "annualEnergySavedKwh": 822.0,
       "solarHeatSavedKwhTh": 0.0,
-      "annualSavingsInr": 11093.0,
-      "paybackMonths": 42.5,
-      "npv5YrInr": 9293.0,
-      "npvLifeInr": 119989.0,
+      "annualSavingsInr": 11940.0,
+      "paybackMonths": 39.5,
+      "npv5YrInr": 13000.0,
+      "npvLifeInr": 132142.0,
       "co2eReductionT": 0.592,
       "retrofitProductId": "RET-36-PROD",
       "retrofitProduct": "SikaBond®-58 Façade Structural Acoustic Adhesive",
@@ -1150,72 +1162,72 @@
           "productId": "RET-36-PROD",
           "product": "SikaBond®-58 Façade Structural Acoustic Adhesive",
           "capexInr": 39291.0,
-          "annualSavingsInr": 11093.0,
-          "paybackMonths": 42.5,
-          "npv5YrInr": 9293.0,
-          "npvLifeInr": 119989.0,
+          "annualSavingsInr": 11940.0,
+          "paybackMonths": 39.5,
+          "npv5YrInr": 13000.0,
+          "npvLifeInr": 132142.0,
           "economic": true
         },
         {
           "productId": "RET-28-PROD",
           "product": "Supreme Industries INSUshield Closed Cell PE Insulation",
           "capexInr": 56812.0,
-          "annualSavingsInr": 11504.0,
-          "paybackMonths": 59.3,
-          "npv5YrInr": -6430.0,
-          "npvLifeInr": 75348.0,
+          "annualSavingsInr": 12382.0,
+          "paybackMonths": 55.1,
+          "npv5YrInr": -2585.0,
+          "npvLifeInr": 85431.0,
           "economic": true
         },
         {
           "productId": "RET-10-PROD",
           "product": "Armaflex® Class O Continuous Nitrile Thermal Decoupler",
           "capexInr": 95625.0,
-          "annualSavingsInr": 13970.0,
-          "paybackMonths": 82.1,
-          "npv5YrInr": -34446.0,
-          "npvLifeInr": 104950.0,
+          "annualSavingsInr": 15035.0,
+          "paybackMonths": 76.3,
+          "npv5YrInr": -29778.0,
+          "npvLifeInr": 120253.0,
           "economic": true
         },
         {
           "productId": "RET-11-PROD",
           "product": "Technoform Bautec Polyamide 6.6 Thermal Break Strips",
           "capexInr": 213469.0,
-          "annualSavingsInr": 14873.0,
-          "paybackMonths": 172.2,
-          "npv5YrInr": -148331.0,
-          "npvLifeInr": 37165.0,
+          "annualSavingsInr": 16008.0,
+          "paybackMonths": 160.0,
+          "npv5YrInr": -143361.0,
+          "npvLifeInr": 56287.0,
           "economic": true
         },
         {
           "productId": "RET-31-PROD",
           "product": "Armacell ArmaGel HT Aerogel Insulation (10mm)",
           "capexInr": 240188.0,
-          "annualSavingsInr": 14873.0,
-          "paybackMonths": 193.8,
-          "npv5YrInr": -175049.0,
-          "npvLifeInr": 10446.0,
+          "annualSavingsInr": 16008.0,
+          "paybackMonths": 180.0,
+          "npv5YrInr": -170080.0,
+          "npvLifeInr": 29569.0,
           "economic": true
         },
         {
           "productId": "RET-09-PROD",
           "product": "Spaceloft® 10mm Flexible Aerogel Insulation Blanket",
           "capexInr": 250312.0,
-          "annualSavingsInr": 14873.0,
-          "paybackMonths": 202.0,
-          "npv5YrInr": -185174.0,
-          "npvLifeInr": 32530.0,
+          "annualSavingsInr": 16008.0,
+          "paybackMonths": 187.6,
+          "npv5YrInr": -180205.0,
+          "npvLifeInr": 54110.0,
           "economic": true
         }
       ],
       "ml_estimates": {
         "priority": "P3 (>24 mo)",
         "severity": "Low",
-        "Extra_Heat_Gain_kW": 1.33,
-        "Annual_Energy_Waste_kWh": 1101.44,
-        "Annual_Savings_INR": 11391.19,
-        "Payback_Period_Months": 44.43,
-        "NPV_5Yr_INR": 35775.49,
-        "BRSR_CO2e_Reduction_t_yr": 0.49
+        "Extra_Heat_Gain_kW": 1.12,
+        "Annual_Energy_Waste_kWh": 888.42,
+        "Annual_Savings_INR": 11814.66,
+        "Payback_Period_Months": 40.88,
+        "NPV_5Yr_INR": 11005.86,
+        "BRSR_CO2e_Reduction_t_yr": 0.64
       }
     }
   },
@@ -2770,7 +2782,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2786,7 +2798,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2802,7 +2814,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2818,7 +2830,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2834,7 +2846,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2850,7 +2862,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2866,7 +2878,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2882,7 +2894,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2898,7 +2910,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2914,7 +2926,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2930,7 +2942,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2946,7 +2958,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2962,7 +2974,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -2994,7 +3006,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3010,7 +3022,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3026,7 +3038,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3042,7 +3054,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3538,7 +3550,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3554,7 +3566,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3570,7 +3582,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3586,7 +3598,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3602,7 +3614,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3618,7 +3630,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3634,7 +3646,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3650,7 +3662,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3666,7 +3678,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3682,7 +3694,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3698,7 +3710,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3714,7 +3726,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3730,7 +3742,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3746,7 +3758,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3762,7 +3774,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3778,7 +3790,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3794,7 +3806,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3810,7 +3822,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3826,7 +3838,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3842,7 +3854,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3858,7 +3870,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3874,7 +3886,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3890,7 +3902,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3906,7 +3918,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3922,7 +3934,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3938,7 +3950,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3954,7 +3966,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3970,7 +3982,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -3986,7 +3998,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4002,7 +4014,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4018,7 +4030,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4034,7 +4046,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4050,7 +4062,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4066,7 +4078,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4082,7 +4094,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4098,7 +4110,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4114,7 +4126,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4130,7 +4142,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4146,7 +4158,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4162,7 +4174,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4178,7 +4190,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4194,7 +4206,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4226,7 +4238,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4242,7 +4254,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4258,7 +4270,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4274,7 +4286,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4290,7 +4302,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4306,7 +4318,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4322,7 +4334,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4338,7 +4350,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4354,7 +4366,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4370,7 +4382,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4386,7 +4398,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4402,7 +4414,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4418,7 +4430,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4434,7 +4446,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4450,7 +4462,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4466,7 +4478,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4482,7 +4494,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4498,7 +4510,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Low",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4514,7 +4526,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4530,7 +4542,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4546,7 +4558,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4562,7 +4574,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4578,7 +4590,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4610,7 +4622,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4626,7 +4638,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4642,7 +4654,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4658,7 +4670,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4674,7 +4686,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4706,7 +4718,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "Medium",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4722,7 +4734,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4738,7 +4750,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4754,7 +4766,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4770,7 +4782,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4834,7 +4846,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4850,7 +4862,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4866,7 +4878,7 @@
       "priority": "P2 (12-24 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4946,7 +4958,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",
@@ -4962,7 +4974,7 @@
       "priority": "P1 (<12 mo)",
       "severity": "High",
       "retrofitProduct": "DOWSIL™ 795 Silicone Structural Glazing Sealant",
-      "mlPriority": "P2 (12-24 mo)"
+      "mlPriority": "P1 (<12 mo)"
     },
     {
       "schedule": "office",

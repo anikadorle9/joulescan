@@ -48,11 +48,10 @@ FACILITIES = {
     "24/7 Data Centre":   (0.20, "24x7", (2.6, 3.4), (22.0, 26.0)),
 }
 
-# City mix: share of rows (climate values come from joulescan_physics.CLIMATES)
-CITIES = {
-    "Mumbai": 0.25, "Bengaluru": 0.15, "Delhi NCR": 0.15, "Hyderabad": 0.12,
-    "Chennai": 0.12, "Pune": 0.10, "Kolkata": 0.06, "Ahmedabad": 0.05,
-}
+# Target market: MSEDCL supply area. "Mumbai" climate covers the Mumbai
+# Metropolitan Region outside the city licensees (Navi Mumbai, Thane);
+# Pune uses the approximate Pune scaling.
+CITIES = {"Mumbai": 0.70, "Pune": 0.30}
 
 FACADES = ["North", "South", "East", "West"]
 
@@ -68,7 +67,9 @@ CLASS_RANGES = {
 }
 
 T_AMBIENT_RANGE = (26.0, 36.0)   # post-sunset ambient, Indian cities in cooling season
-TARIFF_RANGE = (11.5, 15.5)      # Rs/kWh, all-in marginal commercial (assumption; verify with MERC / state orders)
+# Target market: commercial buildings in MSEDCL's area (MERC Case 75 of 2025,
+# FY 2026-27). HT II for large buildings, LT II(C) for smaller ones.
+TARIFF_MIX = {"msedcl_ht2": 0.75, "msedcl_lt2c": 0.25}
 FLOORS_RANGE = (4, 25)           # building height in floors
 MIN_DELTA_T = 3.0                # scans below this dT are discarded by the flight protocol
 
@@ -96,7 +97,8 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
             cop = round(_u(rng, cop_rng), 2)
             t_inside = round(_u(rng, tin_rng), 1)
             t_ambient = round(_u(rng, T_AMBIENT_RANGE), 1)
-            tariff = round(_u(rng, TARIFF_RANGE), 2)
+            utility = list(TARIFF_MIX)[rng.choice(len(TARIFF_MIX), p=list(TARIFF_MIX.values()))]
+            tariff = jp.TARIFFS[utility]["rate"]
             city = city_names[rng.choice(len(city_names), p=city_p)]
             humidity_scale, solar_scale = jp.CLIMATES[city]
 
@@ -132,6 +134,7 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
                 "Anomaly_ID": defect.id,
                 "Facility_Type": fac,
                 "City": city,
+                "Utility": utility,
                 "Schedule": schedule,
                 "Orientation": orient,
                 "Floor_Level": floor,
@@ -212,7 +215,7 @@ def assumptions_frame(seed: int, rows_per_class: int) -> pd.DataFrame:
         ("Drone surface signal", f"T_surface - T_ambient = {SURFACE_EXCESS_PER_DU} x dU + N(0, {SURFACE_NOISE_SD})", "Assumed, to be calibrated on real scans"),
         ("Delta T", "T_surface - T_inside", f"Rows with dT < {MIN_DELTA_T} C are discarded"),
         ("Post-sunset ambient (C)", f"{T_AMBIENT_RANGE[0]}-{T_AMBIENT_RANGE[1]}", ""),
-        ("Tariff (Rs/kWh)", f"{TARIFF_RANGE[0]}-{TARIFF_RANGE[1]}", ""),
+        ("Tariff (Rs/kWh)", ", ".join(f"{k} {jp.TARIFFS[k]['rate']} ({v:.0%})" for k, v in TARIFF_MIX.items()), "MERC Case 75 of 2025, FY 2026-27 (energy + wheeling)"),
         ("Latent load (air leaks)", "dU x A x (3.01/1.23) x dW / 1000 kW", "Window Seal and Air Infiltration; ASHRAE air-load factors"),
         ("Solar gain, glass", "A x I x dSHGC (kWh thermal/yr), I over cooled hours", "Glazing Degradation; dSHGC = catalog shgcImprovement"),
         ("Solar gain, cool roof", f"A x I x d_alpha x U_post / {jp.EXTERIOR_FILM_COEFF}", "Uninsulated Roof; d_alpha = catalog shgcImprovement"),

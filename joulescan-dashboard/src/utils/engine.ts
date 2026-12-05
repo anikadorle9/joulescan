@@ -53,6 +53,15 @@ export const LOW_ACCESS_ORIENTATIONS = ['Roof', 'Entrance'];
 export const PACKAGE_MAX_MONTHS = 36;       // recommended package: payback <= 3 years
 export const SAVINGS_UNCERTAINTY = 0.2;     // ± band on annual savings
 
+// Electricity tariffs: marginal Rs per kWh saved (energy + wheeling), see joulescan_physics.py.
+// Billed per kVAh (≈ kWh near unity power factor). FAC (nil in MSEDCL's Mar-2025 filing) and duty not added.
+export const TARIFFS: Record<string, { label: string; rate: number; source: string }> = {
+  msedcl_ht2: { label: 'MSEDCL HT II Commercial (Navi Mumbai, Thane, Pune)', rate: 14.53, source: 'MERC Case 75 of 2025, FY 2026-27: energy 13.72 + wheeling 0.81' },
+  msedcl_lt2c: { label: 'MSEDCL LT II(C) Commercial > 50 kW', rate: 16.42, source: 'MERC Case 75 of 2025, FY 2026-27: energy 14.89 + wheeling 1.52' },
+  aeml_ht2: { label: 'Adani Electricity Mumbai HT II Commercial (Mumbai city)', rate: 6.54, source: 'MERC Case 211 of 2024, Table 6-53, FY 2026-27: energy 5.97 + wheeling 0.57' },
+};
+export const DEFAULT_UTILITY = 'msedcl_ht2';
+
 // Climate (weather file) and schedules
 export type Schedule = 'office' | '24x7';
 export const DEFAULT_SCHEDULE: Schedule = 'office';
@@ -107,7 +116,8 @@ export interface BuildingParams {
   chillerCop: number;           // system COP (chiller + pumps + tower + AHU fans)
   schedule: Schedule;           // cooling schedule (weather file)
   tInside: number;              // indoor setpoint, °C (22-26)
-  electricityTariff: number;    // Rs/kWh, all-in marginal
+  utility: string;              // key of TARIFFS, or 'custom'
+  electricityTariff: number;    // Rs/kWh, marginal (energy + wheeling)
   tariffEscalationRate: number; // per year
   discountRate: number;         // per year
   accessOverhead: number;       // facade work, on material + labour (roof / entrance: 5%)
@@ -122,7 +132,8 @@ export const DEFAULT_BUILDING_PARAMS: BuildingParams = {
   chillerCop: 2.8,
   schedule: 'office',
   tInside: 24,
-  electricityTariff: 13.5,
+  utility: 'msedcl_ht2',
+  electricityTariff: 14.53,
   tariffEscalationRate: 0.05,
   discountRate: 0.08,
   accessOverhead: 0.25,

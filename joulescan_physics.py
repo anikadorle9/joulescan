@@ -95,6 +95,32 @@ LINEAR_M_PER_M2_BY_CLASS = {
 }
 
 # ------------------------------------------------------------------------------
+# Electricity tariffs (marginal Rs per kWh saved: energy + wheeling charge).
+# Billing is per kVAh for these categories; at the near-unity power factor of
+# commercial buildings kVAh ~ kWh, so using the kVAh rate per kWh is slightly
+# conservative. Fuel adjustment charge (MSEDCL FAC was nil in March 2025: the
+# FAC fund was in surplus) and electricity duty are not added: conservative.
+# ------------------------------------------------------------------------------
+TARIFFS = {
+    "msedcl_ht2": {
+        "label": "MSEDCL HT II Commercial (Navi Mumbai, Thane, Pune, rest of Maharashtra)",
+        "rate": 14.53, "energy": 13.72, "wheeling": 0.81, "demand_per_kva_month": 650,
+        "source": "MERC Order, Case No. 75 of 2025 (25 Mar 2026), Annexure II, HT tariff FY 2026-27",
+    },
+    "msedcl_lt2c": {
+        "label": "MSEDCL LT II(C) Commercial > 50 kW",
+        "rate": 16.42, "energy": 14.89, "wheeling": 1.52, "demand_per_kva_month": 550,
+        "source": "MERC Order, Case No. 75 of 2025 (25 Mar 2026), Annexure II, LT tariff FY 2026-27",
+    },
+    "aeml_ht2": {
+        "label": "Adani Electricity Mumbai HT II Commercial (Mumbai city and suburbs)",
+        "rate": 6.54, "energy": 5.97, "wheeling": 0.57, "demand_per_kva_month": 300,
+        "source": "MERC MYT Order for AEML-D, Case No. 211 of 2024, Table 6-53, FY 2026-27 (ToD not modelled)",
+    },
+}
+DEFAULT_UTILITY = "msedcl_ht2"
+
+# ------------------------------------------------------------------------------
 # Climate (weather file) and schedules
 # ------------------------------------------------------------------------------
 SCHEDULES = ("office", "24x7")
@@ -883,7 +909,9 @@ ASSUMPTIONS: List[Dict[str, str]] = [
     {"item": "Cool roof saving", "value": "A x I x d_alpha x U / 17", "source": "Sol-air change; d_alpha = product shgcImprovement (SRI-rated coatings)"},
     {"item": "Post-retrofit U", "value": "max(0.9 x U_spec, U_meas - product U reduction)", "source": "Product averageUValueDelta (retrofits.ts); cannot beat 90% of design U"},
     {"item": "System COP", "value": "2.8 (editable)", "source": "Chiller + chilled-water pumps + cooling tower + AHU fans; Indian commercial plants run about 0.9-1.3 kW/TR (ISHRAE / BEE audit benchmarks)"},
-    {"item": "Electricity tariff", "value": "Rs 13.5/kWh all-in marginal (editable)", "source": "ASSUMPTION, to verify against the MERC tariff order (energy + wheeling + FAC + electricity duty) for the target utility and category"},
+    {"item": "Electricity tariff", "value": "Rs 14.53/kWh: MSEDCL HT II Commercial, energy 13.72 + wheeling 0.81 (editable; AEML Mumbai HT II Rs 6.54 selectable)", "source": "MERC Order Case No. 75 of 2025 (25 Mar 2026), FY 2026-27; AEML: MERC Case No. 211 of 2024, Table 6-53"},
+    {"item": "Fuel adjustment and duty", "value": "Not added (conservative)", "source": "MSEDCL FAC filing March 2025: FAC leviable nil (FAC fund in surplus); electricity duty set by the state, excluded"},
+    {"item": "Pilot building", "value": "IT-park office tower, Airoli-Ghansoli corridor, Navi Mumbai (MSEDCL area)", "source": "Pilot simulation; Mumbai TMYx weather (Santacruz, ~20 km)"},
     {"item": "Tariff escalation", "value": "5% per year", "source": "D0-2"},
     {"item": "Discount rate", "value": "8% per year", "source": "D0-3"},
     {"item": "Grid emission factor", "value": "0.72 kg CO2/kWh", "source": "CEA CO2 Baseline Database"},

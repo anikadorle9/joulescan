@@ -66,7 +66,7 @@ kWh    = (Q + Q_lat) x hours / system COP
 Solar kept out by a product (kWh thermal / yr), I = irradiance on the surface over cooled hours:
          glass:     A x I x dSHGC
          cool roof: A x I x d_alpha x U_post / 17
-Rs     = kWh x tariff
+Rs     = kWh x tariff (marginal energy + wheeling charge, see "Electricity tariff" below)
 CO2    = kWh x 0.72 / 1000                            (t/yr, CEA grid factor)
 ```
 
@@ -88,6 +88,18 @@ To regenerate the weather summary, download `IND_MH_Mumbai-Shivaji.Intl.AP.43003
 Severity uses the leak's heat gain including the latent part. Solar savings belong to the product, not the defect, so a film can save more than the conduction "waste" of the glass it covers.
 
 Other cities (Chennai, Kolkata, Delhi NCR, Ahmedabad, Pune, Hyderabad, Bengaluru) scale Mumbai's humidity and solar and are **approximate** until their own TMYx summaries are added.
+
+### Electricity tariff
+
+The pilot building is an IT-park office tower in Navi Mumbai, in MSEDCL's supply area. The default tariff is the MERC-approved MSEDCL **HT II Commercial** rate for FY 2026-27: energy Rs 13.72 + wheeling Rs 0.81 = **Rs 14.53 per kVAh** (MERC Order, Case No. 75 of 2025, 25 March 2026). Fuel adjustment charge (nil in MSEDCL's March 2025 FAC filing) and electricity duty are not added, so the rate is conservative.
+
+| Utility / category | Rate (Rs/kVAh) | Source |
+|---|---|---|
+| MSEDCL HT II Commercial (Navi Mumbai, Thane, Pune, rest of Maharashtra) | 14.53 | MERC Order, Case No. 75 of 2025 (25 Mar 2026), Annexure II, HT tariff FY 2026-27 |
+| MSEDCL LT II(C) Commercial > 50 kW | 16.42 | MERC Order, Case No. 75 of 2025 (25 Mar 2026), Annexure II, LT tariff FY 2026-27 |
+| Adani Electricity Mumbai HT II Commercial (Mumbai city and suburbs) | 6.54 | MERC MYT Order for AEML-D, Case No. 211 of 2024, Table 6-53, FY 2026-27 (ToD not modelled) |
+
+Mumbai city and suburbs are supplied by Adani Electricity (AEML), Tata Power and BEST at much lower commercial rates, so the same building on AEML has roughly twice the payback. JouleScan therefore targets MSEDCL-area commercial buildings (Navi Mumbai, Thane, Pune) and 24x7 buildings first; the dashboard lets you switch utility.
 
 ## 2. Retrofit decision rules
 
@@ -154,7 +166,9 @@ Generated from `ASSUMPTIONS` in `joulescan_physics.py` (also shown on the dashbo
 | Cool roof saving | A x I x d_alpha x U / 17 | Sol-air change; d_alpha = product shgcImprovement (SRI-rated coatings) |
 | Post-retrofit U | max(0.9 x U_spec, U_meas - product U reduction) | Product averageUValueDelta (retrofits.ts); cannot beat 90% of design U |
 | System COP | 2.8 (editable) | Chiller + chilled-water pumps + cooling tower + AHU fans; Indian commercial plants run about 0.9-1.3 kW/TR (ISHRAE / BEE audit benchmarks) |
-| Electricity tariff | Rs 13.5/kWh all-in marginal (editable) | ASSUMPTION, to verify against the MERC tariff order (energy + wheeling + FAC + electricity duty) for the target utility and category |
+| Electricity tariff | Rs 14.53/kWh: MSEDCL HT II Commercial, energy 13.72 + wheeling 0.81 (editable; AEML Mumbai HT II Rs 6.54 selectable) | MERC Order Case No. 75 of 2025 (25 Mar 2026), FY 2026-27; AEML: MERC Case No. 211 of 2024, Table 6-53 |
+| Fuel adjustment and duty | Not added (conservative) | MSEDCL FAC filing March 2025: FAC leviable nil (FAC fund in surplus); electricity duty set by the state, excluded |
+| Pilot building | IT-park office tower, Airoli-Ghansoli corridor, Navi Mumbai (MSEDCL area) | Pilot simulation; Mumbai TMYx weather (Santacruz, ~20 km) |
 | Tariff escalation | 5% per year | D0-2 |
 | Discount rate | 8% per year | D0-3 |
 | Grid emission factor | 0.72 kg CO2/kWh | CEA CO2 Baseline Database |
@@ -171,7 +185,7 @@ Generated from `ASSUMPTIONS` in `joulescan_physics.py` (also shown on the dashbo
 - **Inputs (15):** Anomaly_Type, Orientation, Floor_Level, T_inside_BMS_C, T_ambient_C, T_surface_Drone_C, Delta_T_C, Defect_Area_m2, U_specified_W_m2K, U_measured_W_m2K, Chiller_COP, Annual_Cooling_Hrs, Grid_Tariff_INR_kWh, Humidity_Delta_g_kg, Solar_Irradiance_kWh_m2_yr. Delta_T_C, cooling hours, humidity and solar come from the weather file for the caller's `Schedule` (office / 24x7), setpoint and `City`; the drone temperatures describe the scan. If `U_measured` is not given, it is estimated from the drone temperatures with the same assumption used to generate the data (`T_surface - T_ambient = 1.2 x dU`).
 - **Evaluation:** 80/20 split stratified on priority, 5-fold CV. The report card prints accuracy **next to the majority-class baseline**, macro-F1, per-class precision/recall and CV macro-F1, so a model that always guesses the common class cannot look good.
 
-The synthetic data is balanced by defect class (286 rows each), not by priority. Priority labels follow the physics, and the data was not tuned to hit a payback target. With weather-file climate, system COP and the all-in tariff, window seals and air leaks pay back within a year in most offices and within months in 24x7 buildings. Cool roofs and solar film pay back in about 2-3 years in offices and within 2 years in hospitals, hotels and data centres. Wall insulation is long-payback everywhere.
+The synthetic data is balanced by defect class (286 rows each), not by priority. It models the target market: MSEDCL-area buildings in the Mumbai region (70%) and Pune (30%), on HT II (75%) or LT II(C) (25%) commercial tariffs. Priority labels follow the physics, and the data was not tuned to hit a payback target. With weather-file climate, system COP and the MSEDCL commercial tariff, window seals and air leaks pay back within a year in most offices and within months in 24x7 buildings. Cool roofs and solar film pay back in about 2-3 years in offices and within 2 years in hospitals, hotels and data centres. Wall insulation is long-payback everywhere.
 
 ## 6. How to run
 
