@@ -29,7 +29,6 @@ import joulescan_physics as jp  # noqa: E402
 from joulescan_inference import (  # noqa: E402
     ALL_INPUT_FEATURES,
     REGRESSION_TARGETS,
-    SURFACE_EXCESS_PER_DU,
     JouleScanPredictor,
     train_and_evaluate,
 )
@@ -60,13 +59,9 @@ def parse_floor(text: str, top_floor: int = 11) -> int:
 
 
 def ml_row(h, building, delta_t=None, area=None, tariff=None):
-    """
-    Feature row for the ML surrogate. Temperatures follow the training-data
-    assumption: T_surface = T_inside + dT and T_ambient = T_surface - 1.2 x dU.
-    """
-    du = float(h["degradedU"]) - float(h["specifiedU"])
+    """Feature row for the ML surrogate: the hotspot's drone scan from anomalies.ts plus the climate."""
+    sc = h["scan"]
     t_in = float(building["tInside"])
-    t_surf = t_in + float(h["deltaT"])     # drone scan-time dT from anomalies.ts
     orient = h["facadeOrientation"]
     clim = jp.defect_climate(
         h["category"], orient, building.get("schedule", jp.DEFAULT_SCHEDULE), t_in,
@@ -78,8 +73,12 @@ def ml_row(h, building, delta_t=None, area=None, tariff=None):
         "Orientation": orient,
         "Floor_Level": parse_floor(h["floorLevel"]) if orient != "Entrance" else 0,
         "T_inside_BMS_C": t_in,
-        "T_ambient_C": round(t_surf - SURFACE_EXCESS_PER_DU * du, 2),
-        "T_surface_Drone_C": t_surf,
+        "T_surface_defect_C": float(sc["tSurfaceDefect"]),
+        "T_surface_sound_C": float(sc["tSurfaceSound"]),
+        "T_outside_scan_C": float(sc["tOutside"]),
+        "Wind_scan_m_s": float(sc["windMs"]),
+        "T_sky_C": float(sc["tSky"]),
+        "Hours_after_sunset": float(sc["hoursAfterSunset"]),
         "Delta_T_C": dt,
         "Defect_Area_m2": float(h["areaM2"] if area is None else area),
         "U_specified_W_m2K": float(h["specifiedU"]),
@@ -107,6 +106,20 @@ def ml_predict(predictor, rows):
     return out
 
 
+def _scan_json(h) -> dict:
+    sc = h["scan"]
+    e = jp.estimate_u_from_scan(
+        float(h["specifiedU"]), sc["tSurfaceDefect"], sc["tSurfaceSound"], sc["tInside"], sc["tOutside"],
+        sc["tSky"], sc["windMs"], h["facadeOrientation"], sc["hoursAfterSunset"], bool(sc["wet"]),
+    )
+    return {
+        "spot": e["spot"], "contrastK": _num(e["contrast_k"], 2),
+        "uEstimate": _num(e["u_estimate"], 3), "uEstimateSigma": _num(e["u_estimate_sigma"], 3),
+        "uFluxRatio": _num(e["u_ratio"], 3), "uAbsolute": _num(e["u_absolute"], 3),
+        "confidence": e["confidence"], "warnings": [w["code"] for w in e["warnings"]],
+    }
+
+
 def decision_json(dec: jp.RetrofitDecision, h) -> dict:
     q, c = dec.quantification, dec.chosen
     return {
@@ -129,6 +142,7 @@ def decision_json(dec: jp.RetrofitDecision, h) -> dict:
         "npv5YrInr": _num(c.npv_5, 0),
         "npvLifeInr": _num(c.npv_life, 0),
         "co2eReductionT": _num(c.co2_saved_t, 3),
+        "scan": _scan_json(h),
         "retrofitProductId": c.product_id,
         "retrofitProduct": c.product_name,
         "retrofitBrand": c.brand,

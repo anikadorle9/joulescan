@@ -159,6 +159,137 @@ export function solarHeatSavedKwh(
 export const accessOverheadFor = (orientation: string, facadeOverhead: number) =>
   LOW_ACCESS_ORIENTATIONS.includes(orientation) ? LOW_ACCESS_OVERHEAD : facadeOverhead;
 
+// ── Drone scan: forward model and inverse U estimate (see joulescan_physics.py) ─
+export const STEFAN_BOLTZMANN = 5.670374419e-8;
+export const SCAN_EMISSIVITY = 0.9;
+export const R_SE = 0.04;                   // m²K/W, ISO 6946
+export const CAMERA_NOISE_K = 0.3;
+export const DETECTION_FACTOR = 3;
+export const MIN_SCAN_DELTA_T = 10;         // K (ASTM C1060 / ISO 6781)
+export const MAX_SCAN_WIND = 4;             // m/s
+export const MIN_HOURS_AFTER_SUNSET = 3;
+export const SUN_LOADED_ORIENTATIONS = ['West', 'South', 'Roof'];
+export const WET_RAIN_MM_3H = 0.5;
+export const MAX_U_REL_SIGMA = 0.2;
+
+export const convectiveCoeff = (wind: number) => 4 + 4 * Math.max(0, wind);
+export const skyViewFactor = (orientation: string) => (orientation === 'Roof' ? 1 : 0.5);
+export const innerConductance = (u: number) => 1 / (1 / u - R_SE);
+
+export function outerSurfaceHeatFlux(tS: number, tOut: number, tSky: number, wind: number, fSky: number, eps = SCAN_EMISSIVITY): number {
+  const env4 = fSky * Math.pow(tSky + 273.15, 4) + (1 - fSky) * Math.pow(tOut + 273.15, 4);
+  return convectiveCoeff(wind) * (tOut - tS) + eps * STEFAN_BOLTZMANN * (env4 - Math.pow(tS + 273.15, 4));
+}
+
+export function forwardSurfaceTemperature(u: number, tIn: number, tOut: number, tSky: number, wind: number, fSky: number, eps = SCAN_EMISSIVITY): number {
+  const k = innerConductance(u);
+  let lo = Math.min(tIn, tOut, tSky) - 5;
+  let hi = Math.max(tIn, tOut, tSky) + 5;
+  for (let i = 0; i < 100; i++) {
+    const mid = 0.5 * (lo + hi);
+    const resid = outerSurfaceHeatFlux(mid, tOut, tSky, wind, fSky, eps) - k * (mid - tIn);
+    if (resid > 0) lo = mid; else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+export interface ScanWarning { code: string; message: string }
+
+export function scanWarnings(
+  tIn: number, tOut: number, wind: number, orientation: string, hoursAfterSunset: number | null,
+  wet: boolean, contrastK: number, noise = CAMERA_NOISE_K
+): ScanWarning[] {
+  const w: ScanWarning[] = [];
+  if (Math.abs(tIn - tOut) < MIN_SCAN_DELTA_T) {
+    w.push({ code: 'small_delta_t', message: `|T_in - T_out| = ${Math.abs(tIn - tOut).toFixed(1)} K is below ${MIN_SCAN_DELTA_T} K (ASTM C1060 / ISO 6781): U estimate is less certain` });
+  }
+  if (wind > MAX_SCAN_WIND) {
+    w.push({ code: 'high_wind', message: `Wind ${wind.toFixed(1)} m/s is above ${MAX_SCAN_WIND} m/s: convection masks the defect` });
+  }
+  if (SUN_LOADED_ORIENTATIONS.includes(orientation) && hoursAfterSunset !== null && hoursAfterSunset < MIN_HOURS_AFTER_SUNSET) {
+    w.push({ code: 'too_soon_after_sunset', message: `Only ${hoursAfterSunset.toFixed(1)} h after sunset on a ${orientation.toLowerCase()} surface: stored solar heat is still leaving` });
+  }
+  if (wet) {
+    w.push({ code: 'wet_surface', message: 'Rain or condensation: a wet surface cools by evaporation and its emissivity changes' });
+  }
+  if (Math.abs(contrastK) < DETECTION_FACTOR * noise) {
+    w.push({ code: 'undetectable', message: `Defect-to-sound contrast ${Math.abs(contrastK).toFixed(2)} K is below ${DETECTION_FACTOR} x camera noise (${(DETECTION_FACTOR * noise).toFixed(1)} K)` });
+  }
+  return w;
+}
+
+export function scanConfidence(warnings: ScanWarning[]): 'high' | 'medium' | 'low' {
+  const codes = new Set(warnings.map(x => x.code));
+  if (['undetectable', 'wet_surface', 'high_wind', 'too_soon_after_sunset', 'weak_heat_flow'].some(c => codes.has(c))) return 'low';
+  if (codes.has('small_delta_t')) return 'medium';
+  return 'high';
+}
+
+export interface ScanEstimate {
+  uEstimate: number | null;      // conductance-ratio method (used)
+  uEstimateSigma: number | null; // 1 sigma from camera noise
+  uRatio: number | null;         // flux ratio U_spec × q_d / q_s
+  uRatioCorrected: number | null;
+  uAbsolute: number | null;      // q_d / (T_out - T_in), cross-check
+  qDefect: number;
+  qSound: number;
+  contrastK: number;
+  spot: 'cold' | 'warm';
+  heatFlow: 'inward' | 'outward';
+  warnings: ScanWarning[];
+  confidence: 'high' | 'medium' | 'low';
+}
+
+export function estimateUFromScan(
+  uSpecified: number, tDefect: number, tSound: number, tIn: number, tOut: number, tSky: number,
+  wind: number, orientation: string, hoursAfterSunset: number | null = null, wet = false,
+  noise = CAMERA_NOISE_K, eps = SCAN_EMISSIVITY
+): ScanEstimate {
+  const fSky = skyViewFactor(orientation);
+  const flux = (ts: number) => outerSurfaceHeatFlux(ts, tOut, tSky, wind, fSky, eps);
+  const ratio = (td: number, ts: number): number | null => {
+    const qs = flux(ts);
+    return Math.abs(qs) < 1e-6 ? null : (uSpecified * flux(td)) / qs;
+  };
+  const corrected = (td: number, ts: number): number | null => {
+    if (Math.abs(td - tIn) < 0.05 || Math.abs(ts - tIn) < 0.05) return null;
+    const kD = flux(td) / (td - tIn);
+    const kS = flux(ts) / (ts - tIn);
+    if (kS <= 0 || kD <= 0) return null;
+    const kDef = (innerConductance(uSpecified) * kD) / kS;
+    return 1 / (1 / kDef + R_SE);
+  };
+  const qD = flux(tDefect);
+  const qS = flux(tSound);
+  const uRatio = ratio(tDefect, tSound);
+  const uCorr = corrected(tDefect, tSound);
+  const uEst = uCorr !== null ? uCorr : uRatio;
+  const estFn = uCorr !== null ? corrected : ratio;
+  const uAbs = Math.abs(tOut - tIn) > 0.5 ? qD / (tOut - tIn) : null;
+  let sigma: number | null = null;
+  if (uEst !== null) {
+    const parts: number[] = [];
+    for (const [dd, ds] of [[noise, 0], [0, noise]]) {
+      const r = estFn(tDefect + dd, tSound + ds);
+      if (r !== null) parts.push(r - uEst);
+    }
+    sigma = parts.length ? Math.sqrt(parts.reduce((a, x) => a + x * x, 0)) : null;
+  }
+  const contrast = tDefect - tSound;
+  const warnings = scanWarnings(tIn, tOut, wind, orientation, hoursAfterSunset, wet, contrast, noise);
+  const rel = uEst === null || sigma === null || uEst <= 0 ? null : sigma / uEst;
+  if (rel === null || rel > MAX_U_REL_SIGMA) {
+    const pct = rel === null ? 'undefined' : `+/-${Math.round(rel * 100)}%`;
+    warnings.push({ code: 'weak_heat_flow', message: `U estimate ${pct} from camera noise alone: too little heat flows through the sound wall at these conditions (average more pixels or frames, or scan on a cooler night)` });
+  }
+  return {
+    uEstimate: uEst, uEstimateSigma: sigma, uRatio, uRatioCorrected: uCorr, uAbsolute: uAbs,
+    qDefect: qD, qSound: qS, contrastK: contrast,
+    spot: contrast < 0 ? 'cold' : 'warm', heatFlow: qS > 0 ? 'inward' : 'outward',
+    warnings, confidence: scanConfidence(warnings),
+  };
+}
+
 // ── Weather ──────────────────────────────────────────────────────────────────
 type WeatherSetpoint = { degreeHours: Record<string, number>; excessHumidityGh: number };
 type WeatherSchedule = { label: string; hours: number; solarKwhM2: Record<string, number>; setpoints: Record<string, WeatherSetpoint> };
@@ -316,6 +447,7 @@ export interface ProductEvaluation {
 }
 
 export interface Anomaly extends AnomalyInput {
+  scanResult: ScanEstimate;  // U from the drone scan (ratio method) + flight warnings
   // climate from the weather file (deltaT from AnomalyInput stays the drone scan-time ΔT)
   effectiveDeltaT: number;   // degree-hours / hours for this surface, °C
   coolingHours: number;      // hours in the schedule
@@ -558,8 +690,14 @@ export function calculateEngine(params: BuildingParams): EngineResults {
     // C3-C5
     const ranked = evaluateProducts(d, params.accessOverhead, esc, disc);
     const { chosen, notEconomic } = chooseProduct(ranked);
+    const sc = input.scan;
+    const scanResult = estimateUFromScan(
+      input.specifiedU, sc.tSurfaceDefect, sc.tSurfaceSound, sc.tInside, sc.tOutside, sc.tSky,
+      sc.windMs, input.facadeOrientation, sc.hoursAfterSunset, sc.wet
+    );
     return {
       ...input,
+      scanResult,
       areaM2: d.areaM2,
       effectiveDeltaT: d.deltaT,
       coolingHours: d.coolingHours,

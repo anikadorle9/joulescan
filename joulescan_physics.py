@@ -373,6 +373,177 @@ def fallback_solar_irradiance(orientation: str, cooling_hours: float) -> float:
 
 
 # ==============================================================================
+# DRONE SCAN: forward model (synthetic scans) and inverse U estimate
+# ==============================================================================
+# Steady-state energy balance at the outer surface of a wall/roof patch at
+# night (no sun), per m2, heat flux into the wall positive:
+#   q = h_c (T_out - T_s) + eps x sigma x (F_sky T_sky^4 + F_gnd T_gnd^4 - T_s^4)
+#   q = K (T_s - T_in),  K = 1 / (1/U - R_se)  (outer surface to indoor air)
+# A defect (higher U, higher K) sits closer to the indoor temperature. In a
+# cooled building whose outdoor environment is warmer than indoors it is a
+# cold spot; when the environment is cooler (winter night, or a roof
+# radiating to a clear sky) it is a warm spot.
+STEFAN_BOLTZMANN = 5.670374419e-8   # W/m2K4
+SCAN_EMISSIVITY = 0.90              # building surfaces (ISO 6781 / ASTM C1060 practice)
+R_SE = 0.04                         # m2K/W, standard external surface resistance (ISO 6946)
+CAMERA_NOISE_K = 0.30               # radiometric camera noise, 1 sigma (K)
+DETECTION_FACTOR = 3.0              # contrast must exceed 3 x camera noise
+MIN_SCAN_DELTA_T = 10.0             # K, |T_in - T_out| (ASTM C1060 / ISO 6781 guidance)
+MAX_SCAN_WIND = 4.0                 # m/s
+MIN_HOURS_AFTER_SUNSET = 3.0        # for sun-loaded surfaces
+SUN_LOADED_ORIENTATIONS = ("West", "South", "Roof")
+WET_RAIN_MM_3H = 0.5                # rain in the current + previous 2 hours that wets the surface
+MAX_U_REL_SIGMA = 0.20              # U estimate unreliable if camera noise alone gives > +/-20%
+
+
+def convective_coeff(wind_ms: float) -> float:
+    """h_c = 4 + 4 v  (ISO 6946 Annex)."""
+    return 4.0 + 4.0 * max(0.0, wind_ms)
+
+
+def sky_view_factor(orientation: str) -> float:
+    """Walls see half sky / half ground; roofs see the sky."""
+    return 1.0 if orientation == "Roof" else 0.5
+
+
+def sky_temperature_c(t_out: float, horizontal_ir: Optional[float] = None) -> float:
+    """From the EPW horizontal infrared (W/m2); Swinbank (1963) fallback T_sky = 0.0552 T_out^1.5 (K)."""
+    if horizontal_ir is not None and horizontal_ir > 0:
+        return (horizontal_ir / STEFAN_BOLTZMANN) ** 0.25 - 273.15
+    return 0.0552 * (t_out + 273.15) ** 1.5 - 273.15
+
+
+def outer_surface_heat_flux(t_s: float, t_out: float, t_sky: float, wind_ms: float, f_sky: float,
+                            emissivity: float = SCAN_EMISSIVITY) -> float:
+    """W/m2 entering the wall through its outer surface (ground at outdoor air temperature)."""
+    env4 = f_sky * (t_sky + 273.15) ** 4 + (1.0 - f_sky) * (t_out + 273.15) ** 4
+    return convective_coeff(wind_ms) * (t_out - t_s) + emissivity * STEFAN_BOLTZMANN * (env4 - (t_s + 273.15) ** 4)
+
+
+def inner_conductance(u: float) -> float:
+    """Outer surface to indoor air, W/m2K: 1 / (1/U - R_se)."""
+    return 1.0 / (1.0 / u - R_SE)
+
+
+def forward_surface_temperature(u: float, t_in: float, t_out: float, t_sky: float, wind_ms: float,
+                                f_sky: float, emissivity: float = SCAN_EMISSIVITY) -> float:
+    """Solve the outer-surface energy balance for T_s (bisection; the residual falls monotonically in T_s)."""
+    k = inner_conductance(u)
+    lo = min(t_in, t_out, t_sky) - 5.0
+    hi = max(t_in, t_out, t_sky) + 5.0
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        resid = outer_surface_heat_flux(mid, t_out, t_sky, wind_ms, f_sky, emissivity) - k * (mid - t_in)
+        if resid > 0:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def scan_warnings(t_in: float, t_out: float, wind_ms: float, orientation: str,
+                  hours_after_sunset: Optional[float], wet: bool, contrast_k: float,
+                  camera_noise: float = CAMERA_NOISE_K) -> List[Dict[str, str]]:
+    """Flight-condition warnings (never block the result)."""
+    w: List[Dict[str, str]] = []
+    if abs(t_in - t_out) < MIN_SCAN_DELTA_T:
+        w.append({"code": "small_delta_t",
+                  "message": f"|T_in - T_out| = {abs(t_in - t_out):.1f} K is below {MIN_SCAN_DELTA_T:.0f} K (ASTM C1060 / ISO 6781): U estimate is less certain"})
+    if wind_ms > MAX_SCAN_WIND:
+        w.append({"code": "high_wind", "message": f"Wind {wind_ms:.1f} m/s is above {MAX_SCAN_WIND:.0f} m/s: convection masks the defect"})
+    if (orientation in SUN_LOADED_ORIENTATIONS and hours_after_sunset is not None
+            and hours_after_sunset < MIN_HOURS_AFTER_SUNSET):
+        w.append({"code": "too_soon_after_sunset",
+                  "message": f"Only {hours_after_sunset:.1f} h after sunset on a {orientation.lower()} surface: stored solar heat is still leaving"})
+    if wet:
+        w.append({"code": "wet_surface", "message": "Rain or condensation: a wet surface cools by evaporation and its emissivity changes"})
+    if abs(contrast_k) < DETECTION_FACTOR * camera_noise:
+        w.append({"code": "undetectable",
+                  "message": f"Defect-to-sound contrast {abs(contrast_k):.2f} K is below {DETECTION_FACTOR:.0f} x camera noise ({DETECTION_FACTOR * camera_noise:.1f} K)"})
+    return w
+
+
+def scan_confidence(warnings: List[Dict[str, str]]) -> str:
+    codes = {x["code"] for x in warnings}
+    if codes & {"undetectable", "wet_surface", "high_wind", "too_soon_after_sunset", "weak_heat_flow"}:
+        return "low"
+    if "small_delta_t" in codes:
+        return "medium"
+    return "high"
+
+
+def estimate_u_from_scan(
+    u_specified: float, t_defect: float, t_sound: float, t_in: float, t_out: float, t_sky: float,
+    wind_ms: float, orientation: str, hours_after_sunset: Optional[float] = None, wet: bool = False,
+    camera_noise: float = CAMERA_NOISE_K, emissivity: float = SCAN_EMISSIVITY,
+) -> Dict[str, Any]:
+    """
+    Inverse method: heat flux through each patch from its surface temperature.
+      u_ratio           flux-ratio method, U_spec x q_defect / q_sound (textbook)
+      u_ratio_corrected conductance-ratio method (used): K = q / (T_s - T_in) for each
+                        patch, K_defect = K_spec x K_d / K_s with K_spec = 1/(1/U_spec - R_se),
+                        U_defect = 1 / (1/K_defect + R_se). Unlike the flux ratio it is not
+                        biased by the night-time outer film resistance (~0.1 m2K/W vs 0.04).
+      u_absolute        q_defect / (T_out - T_in), cross-check only
+    u_estimate is u_ratio_corrected when available, else u_ratio.
+    """
+    f_sky = sky_view_factor(orientation)
+
+    def flux(ts: float) -> float:
+        return outer_surface_heat_flux(ts, t_out, t_sky, wind_ms, f_sky, emissivity)
+
+    def ratio(td: float, ts_: float) -> Optional[float]:
+        qs = flux(ts_)
+        return None if abs(qs) < 1e-6 else u_specified * flux(td) / qs
+
+    def corrected(td: float, ts_: float) -> Optional[float]:
+        if abs(td - t_in) < 0.05 or abs(ts_ - t_in) < 0.05:
+            return None
+        k_d, k_s = flux(td) / (td - t_in), flux(ts_) / (ts_ - t_in)
+        if k_s <= 0 or k_d <= 0:
+            return None
+        k_def = inner_conductance(u_specified) * k_d / k_s
+        return 1.0 / (1.0 / k_def + R_SE)
+
+    q_d, q_s = flux(t_defect), flux(t_sound)
+    u_ratio = ratio(t_defect, t_sound)
+    u_corr = corrected(t_defect, t_sound)
+    u_est = u_corr if u_corr is not None else u_ratio
+    est_fn = corrected if u_corr is not None else ratio
+    u_abs = q_d / (t_out - t_in) if abs(t_out - t_in) > 0.5 else None
+    # 1-sigma of the used estimate from camera noise on both readings
+    sigma = None
+    if u_est is not None:
+        parts = []
+        for dd, ds in ((camera_noise, 0.0), (0.0, camera_noise)):
+            r = est_fn(t_defect + dd, t_sound + ds)
+            if r is not None:
+                parts.append(r - u_est)
+        sigma = math.sqrt(sum(x * x for x in parts)) if parts else None
+    contrast = t_defect - t_sound
+    warnings = scan_warnings(t_in, t_out, wind_ms, orientation, hours_after_sunset, wet, contrast, camera_noise)
+    rel_sigma = None if (u_est is None or sigma is None or u_est <= 0) else sigma / u_est
+    if rel_sigma is None or rel_sigma > MAX_U_REL_SIGMA:
+        pct = "undefined" if rel_sigma is None else f"+/-{rel_sigma:.0%}"
+        warnings.append({"code": "weak_heat_flow",
+                         "message": f"U estimate {pct} from camera noise alone: too little heat flows through the sound wall at these conditions (average more pixels or frames, or scan on a cooler night)"})
+    return {
+        "u_estimate": u_est,
+        "u_estimate_sigma": sigma,
+        "u_ratio": u_ratio,
+        "u_ratio_corrected": u_corr,
+        "u_absolute": u_abs,
+        "q_defect": q_d,
+        "q_sound": q_s,
+        "contrast_k": contrast,
+        "spot": "cold" if contrast < 0 else "warm",
+        "heat_flow": "inward" if q_s > 0 else "outward",
+        "warnings": warnings,
+        "confidence": scan_confidence(warnings),
+    }
+
+
+# ==============================================================================
 # CATALOG (38 products parsed from retrofits.ts)
 # ==============================================================================
 
@@ -919,6 +1090,15 @@ ASSUMPTIONS: List[Dict[str, str]] = [
     {"item": "Catalog unit conversions", "value": "2.3 m joint/m2, 12 m per cartridge, 4 m2 per door set, 3.3 m slab edge/m2", "source": "Typical facade geometry (see constants)"},
     {"item": "Recommended package", "value": "Fixes with payback <= 36 months", "source": "Energy-audit practice: recommend measures that pay back"},
     {"item": "Uncertainty band", "value": "Savings +/- 20%", "source": "Weather-year variation (TMYx vs ISHRAE agree within ~10-20%), drone U-value error, real operating hours"},
+    {"item": "Drone scan energy balance", "value": "h_c (T_out - T_s) + eps sigma (F_sky T_sky^4 + F_gnd T_out^4 - T_s^4) = K (T_s - T_in), K = 1/(1/U - 0.04)", "source": "Steady-state outer-surface balance; R_se 0.04 m2K/W (ISO 6946); ground at outdoor air temperature"},
+    {"item": "Convection at scan", "value": "h_c = 4 + 4 v (EPW 10 m wind)", "source": "ISO 6946 Annex"},
+    {"item": "Surface emissivity", "value": "0.90", "source": "Typical building materials (ISO 6781 / ASTM C1060 practice)"},
+    {"item": "Sky temperature", "value": "(IR_horizontal / sigma)^0.25; fallback 0.0552 T_out^1.5", "source": "EPW horizontal infrared; Swinbank (1963)"},
+    {"item": "View factors", "value": "Walls 0.5 sky / 0.5 ground; roofs 1.0 sky", "source": "Vertical / horizontal surface geometry"},
+    {"item": "Camera noise", "value": "N(0, 0.3 K); detectable if contrast >= 3 x 0.3 K", "source": "Radiometric drone camera (typical NETD and calibration drift)"},
+    {"item": "U from scan", "value": "Conductance-ratio method: K = q/(T_s - T_in) per patch, K_def = K_spec x K_d/K_s, U = 1/(1/K_def + 0.04); also flux ratio U_spec x q_d/q_s and absolute q/(T_out - T_in) as cross-checks", "source": "Sound-wall ratio method (comparative thermography); conductance form removes the night-film bias of the flux ratio"},
+    {"item": "Scan warnings", "value": "|T_in - T_out| < 10 K, wind > 4 m/s, < 3 h after sunset (W/S/roof), rain >= 0.5 mm in 3 h or condensation, contrast < 0.9 K, U uncertainty from camera noise > 20% (weak heat flow)", "source": "ASTM C1060 / ISO 6781 guidance; camera-noise propagation; warnings do not block results"},
+    {"item": "Scan conditions (synthetic)", "value": "Real Mumbai night hours 22:00-05:00 from the TMYx file", "source": "build_weather_summary.py -> weather_mumbai_night.json"},
     {"item": "Other cities", "value": "Humidity and solar scaled from Mumbai", "source": "APPROXIMATE until each city's TMYx is summarised"},
 ]
 

@@ -7,11 +7,25 @@
  * which mirrors joulescan_physics.py. bake_predictions.py parses this file,
  * so keep entries as plain literals (no expressions).
  *
- * deltaT is the scan-time ΔT; the dashboard applies the building-level ΔT
- * from the controls panel to every hotspot.
+ * scan: the drone readings for the defect patch and a sound patch of the same
+ * wall on the pilot scan night (Mumbai TMYx, 15 Jan 02:00-03:00: 15.8 C
+ * outdoors, calm, sky -0.8 C, 8.2 h after sunset; building held at 24 C).
+ * They follow from degradedU / specifiedU through the outer-surface energy
+ * balance (joulescan_physics.forward_surface_temperature); a test checks it.
  */
 
 export type FacadeOrientation = 'North' | 'South' | 'East' | 'West' | 'Roof' | 'Entrance';
+
+export interface ScanReading {
+  tInside: number;          // °C, indoor during the scan (BMS)
+  tOutside: number;         // °C, outdoor air
+  tSky: number;             // °C, sky temperature (EPW horizontal infrared)
+  windMs: number;           // m/s
+  hoursAfterSunset: number;
+  wet: boolean;
+  tSurfaceDefect: number;   // °C, radiometric, defect patch
+  tSurfaceSound: number;    // °C, radiometric, sound patch of the same wall
+}
 
 export interface AnomalyInput {
   id: string;
@@ -34,7 +48,7 @@ export interface AnomalyInput {
   areaM2: number;
   specifiedU: number;    // W/m²·K (design)
   degradedU: number;     // W/m²·K (measured / drone-estimated)
-  deltaT: number;        // °C at scan time
+  scan: ScanReading;
   description: string;
 }
 
@@ -51,7 +65,7 @@ export const ANOMALY_INPUTS: AnomalyInput[] = [
     areaM2: 180,
     specifiedU: 2.8,
     degradedU: 4.5,
-    deltaT: 19,
+    scan: { tInside: 24.0, tOutside: 15.8, tSky: -0.79, windMs: 0.0, hoursAfterSunset: 8.2, wet: false, tSurfaceDefect: 16.32, tSurfaceSound: 14.84 },
     description: "Desiccant saturation and failed perimeter elastomeric silicone seals allow direct moisture and ambient sensible heat convection into double-glazed perimeter cavity."
   },
   {
@@ -66,7 +80,7 @@ export const ANOMALY_INPUTS: AnomalyInput[] = [
     areaM2: 120,
     specifiedU: 0.6,
     degradedU: 3.0,
-    deltaT: 19,
+    scan: { tInside: 24.0, tOutside: 15.8, tSky: -0.79, windMs: 0.0, hoursAfterSunset: 8.2, wet: false, tSurfaceDefect: 15.03, tSurfaceSound: 12.37 },
     description: "Continuous reinforced concrete floor slab cantilever penetrates exterior façade envelope with zero thermal break, conducting severe western afternoon solar radiation directly into ceiling plenum."
   },
   {
@@ -81,7 +95,7 @@ export const ANOMALY_INPUTS: AnomalyInput[] = [
     areaM2: 95,
     specifiedU: 1.5,
     degradedU: 4.2,
-    deltaT: 19,
+    scan: { tInside: 24.0, tOutside: 15.8, tSky: -0.79, windMs: 0.0, hoursAfterSunset: 8.2, wet: false, tSurfaceDefect: 16.08, tSurfaceSound: 13.47 },
     description: "Positive pressure differential in lobby forces continuous escape of conditioned air through degraded automatic sliding door perimeters and unsealed mullion bottom plates."
   },
   {
@@ -96,7 +110,7 @@ export const ANOMALY_INPUTS: AnomalyInput[] = [
     areaM2: 210,
     specifiedU: 0.8,
     degradedU: 2.1,
-    deltaT: 19,
+    scan: { tInside: 24.0, tOutside: 15.8, tSky: -0.79, windMs: 0.0, hoursAfterSunset: 8.2, wet: false, tSurfaceDefect: 14.13, tSurfaceSound: 12.63 },
     description: "Mineral wool batts behind decorative ACP panels have slumped due to humidity, leaving 35% of spandrel backing uninsulated against harsh southern solar exposure."
   },
   {
@@ -111,7 +125,7 @@ export const ANOMALY_INPUTS: AnomalyInput[] = [
     areaM2: 320,
     specifiedU: 2.2,
     degradedU: 3.45,
-    deltaT: 19,
+    scan: { tInside: 24.0, tOutside: 15.8, tSky: -0.79, windMs: 0.0, hoursAfterSunset: 8.2, wet: false, tSurfaceDefect: 15.44, tSurfaceSound: 14.23 },
     description: "Surface pyrolytic coating weathered by particulate abrasion and UV radiation; Solar Heat Gain Coefficient (SHGC) climbed from specified 0.28 to measured 0.52."
   },
   {
@@ -126,7 +140,7 @@ export const ANOMALY_INPUTS: AnomalyInput[] = [
     areaM2: 65,
     specifiedU: 1.2,
     degradedU: 2.9,
-    deltaT: 19,
+    scan: { tInside: 24.0, tOutside: 15.8, tSky: -0.79, windMs: 0.0, hoursAfterSunset: 8.2, wet: false, tSurfaceDefect: 14.93, tSurfaceSound: 13.12 },
     description: "Thermal movement cracked parapet masonry joints; water retention creates an evaporative thermal anomaly during early morning followed by high afternoon thermal conductance."
   },
   {
@@ -141,7 +155,7 @@ export const ANOMALY_INPUTS: AnomalyInput[] = [
     areaM2: 550,
     specifiedU: 0.9,
     degradedU: 1.8,
-    deltaT: 19,
+    scan: { tInside: 24.0, tOutside: 15.8, tSky: -0.79, windMs: 0.0, hoursAfterSunset: 8.2, wet: false, tSurfaceDefect: 10.30, tSurfaceSound: 8.85 },
     description: "Exposed flat concrete terrace with dark weathering patina. Solar reflectance dropped to <0.22, causing concrete core to soak 65°C daytime heat and discharge into 10th-floor chiller coils through midnight."
   },
   {
@@ -156,7 +170,7 @@ export const ANOMALY_INPUTS: AnomalyInput[] = [
     areaM2: 45,
     specifiedU: 1.1,
     degradedU: 2.8,
-    deltaT: 19,
+    scan: { tInside: 24.0, tOutside: 15.8, tSky: -0.79, windMs: 0.0, hoursAfterSunset: 8.2, wet: false, tSurfaceDefect: 14.84, tSurfaceSound: 13.00 },
     description: "Mild thermal bridge at secondary structural bracket attachment points on the corner column junction."
   }
 ];

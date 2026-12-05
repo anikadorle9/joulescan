@@ -32,16 +32,35 @@ What is computed, for each schedule and indoor setpoint (22-26 C, 50% RH)
 - solar (kWh/m2) on N/E/S/W and the roof over the schedule's hours
   (isotropic sky, ground reflectance 0.2).
 
-Usage:  python build_weather_summary.py path/to/file.epw [--out path.json]
+Night scan conditions (drone flights)
+-------------------------------------
+Every night hour 22:00-05:00 (EPW hour-ending 23, 24, 1-5) is written to
+weather_mumbai_night.json (used by the synthetic scan generator, not by the
+dashboard): outdoor dry-bulb and dew point, wind, sky temperature from the
+EPW horizontal infrared, rain in the last 3 h and hours after sunset.
+weather_mumbai.json gets a `nightScan` summary: monthly night conditions and
+the share of hours in which a reference defect is detectable, used to
+recommend a scan window.
+
+Usage:  python build_weather_summary.py path/to/file.epw [--out path.json] [--night-out path.json]
 """
 
 import argparse
 import json
 import math
 import os
+import sys
 
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUT = os.path.join(REPO_DIR, "joulescan-dashboard", "src", "data", "weather_mumbai.json")
+DEFAULT_NIGHT_OUT = os.path.join(REPO_DIR, "joulescan-dashboard", "src", "data", "weather_mumbai_night.json")
+sys.path.insert(0, REPO_DIR)
+import joulescan_physics as jp  # noqa: E402  (scan physics for the recommended window)
+
+NIGHT_HOURS_ENDING = (23, 24, 1, 2, 3, 4, 5)   # 22:00-05:00
+# Reference defect for the scan-window table: a facade patch, sound U 1.0,
+# defect U 2.5 W/m2K, indoor 24 C.
+REF_U_SOUND, REF_U_DEFECT, REF_T_IN = 1.0, 2.5, 24.0
 
 ALPHA_OPAQUE = 0.7
 H_OUT = 17.0
@@ -87,7 +106,10 @@ def read_epw(path: str):
         rows.append({
             "month": int(c[1]), "day": int(c[2]), "hour": int(c[3]),
             "tdb": float(c[6]), "tdp": float(c[7]), "p": float(c[9]),
+            "ir": float(c[12]),
             "ghi": float(c[13]), "dni": float(c[14]), "dhi": float(c[15]),
+            "wind": float(c[21]),
+            "rain": max(0.0, float(c[33])) if c[33] not in ("", "999", "999.0") else 0.0,
         })
     if len(rows) != 8760:
         raise ValueError(f"Expected 8760 hourly rows, got {len(rows)}")
@@ -117,6 +139,74 @@ def incident_irradiance(r, doy: int, loc, az_surface: float, tilt: float) -> flo
         + r["dhi"] * (1 + math.cos(t)) / 2
         + r["ghi"] * GROUND_REFLECTANCE * (1 - math.cos(t)) / 2
     )
+
+
+def sunset_clock_hour(doy: int, loc) -> float:
+    """Local standard clock time of sunset (hours)."""
+    b = 2 * math.pi * (doy - 81) / 364
+    eot_min = 9.87 * math.sin(2 * b) - 7.53 * math.cos(b) - 1.5 * math.sin(b)
+    dec = math.radians(23.45 * math.sin(math.radians(360 * (284 + doy) / 365)))
+    lat = math.radians(loc["lat"])
+    ws = math.degrees(math.acos(-math.tan(lat) * math.tan(dec)))
+    solar_sunset = 12 + ws / 15
+    return solar_sunset - (4 * (loc["lon"] - 15 * loc["tz"]) + eot_min) / 60
+
+
+def night_samples(path: str):
+    loc, _, _, rows = read_epw(path)
+    out = []
+    for i, r in enumerate(rows):
+        if r["hour"] not in NIGHT_HOURS_ENDING:
+            continue
+        doy = MONTH_START[r["month"] - 1] + r["day"]
+        mid = r["hour"] - 0.5
+        if r["hour"] <= 5:   # after midnight: sunset was the previous day
+            hrs = mid + 24 - sunset_clock_hour(doy - 1 if doy > 1 else 365, loc)
+        else:
+            hrs = mid - sunset_clock_hour(doy, loc)
+        rain3 = sum(rows[j]["rain"] for j in range(max(0, i - 2), i + 1))
+        out.append({
+            "m": r["month"], "d": r["day"], "h": r["hour"],
+            "tOut": r["tdb"], "tDew": r["tdp"], "wind": r["wind"],
+            "tSky": round(jp.sky_temperature_c(r["tdb"], r["ir"]), 2),
+            "rain3h": round(rain3, 1),
+            "hrsAfterSunset": round(hrs, 2),
+        })
+    return out
+
+
+def night_summary(samples) -> dict:
+    """Monthly night conditions and detectability of a reference facade defect."""
+    months = {}
+    by_hour = {}
+    for s_ in samples:
+        f_sky = jp.sky_view_factor("West")
+        ts = jp.forward_surface_temperature(REF_U_SOUND, REF_T_IN, s_["tOut"], s_["tSky"], s_["wind"], f_sky)
+        td = jp.forward_surface_temperature(REF_U_DEFECT, REF_T_IN, s_["tOut"], s_["tSky"], s_["wind"], f_sky)
+        wet = s_["rain3h"] >= jp.WET_RAIN_MM_3H or ts <= s_["tDew"]
+        w = jp.scan_warnings(REF_T_IN, s_["tOut"], s_["wind"], "West", s_["hrsAfterSunset"], wet, td - ts)
+        codes = {x["code"] for x in w}
+        good = not (codes & {"undetectable", "wet_surface", "high_wind", "too_soon_after_sunset"})
+        for key, bucket in ((s_["m"], months), (s_["h"], by_hour)):
+            b = bucket.setdefault(key, {"n": 0, "good": 0, "dt10": 0, "tOut": 0.0, "wind": 0.0, "contrast": 0.0, "wet": 0})
+            b["n"] += 1
+            b["good"] += good
+            b["dt10"] += abs(REF_T_IN - s_["tOut"]) >= jp.MIN_SCAN_DELTA_T
+            b["tOut"] += s_["tOut"]
+            b["wind"] += s_["wind"]
+            b["contrast"] += abs(td - ts)
+            b["wet"] += wet
+    def fin(b):
+        n = b["n"]
+        return {"hours": n, "goodShare": round(b["good"] / n, 3), "deltaT10Share": round(b["dt10"] / n, 3),
+                "meanTOut": round(b["tOut"] / n, 1), "meanWind": round(b["wind"] / n, 2),
+                "meanContrastK": round(b["contrast"] / n, 2), "wetShare": round(b["wet"] / n, 3)}
+    return {
+        "reference": f"facade patch, sound U {REF_U_SOUND}, defect U {REF_U_DEFECT} W/m2K, indoor {REF_T_IN} C, west-facing",
+        "goodMeans": "detectable contrast, dry, wind <= 4 m/s, >= 3 h after sunset ( |T_in - T_out| >= 10 K is reported separately)",
+        "byMonth": {str(k): fin(v) for k, v in sorted(months.items())},
+        "byHourEnding": {str(k): fin(v) for k, v in sorted(by_hour.items(), key=lambda kv: (kv[0] < 12, kv[0]))},
+    }
 
 
 def summarise(path: str) -> dict:
@@ -188,8 +278,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("epw")
     ap.add_argument("--out", default=DEFAULT_OUT)
+    ap.add_argument("--night-out", default=DEFAULT_NIGHT_OUT)
     args = ap.parse_args()
     data = summarise(args.epw)
+    samples = night_samples(args.epw)
+    data["nightScan"] = night_summary(samples)
+    with open(args.night_out, "w", encoding="utf-8") as f:
+        json.dump({"source": data["source"], "fields": "m, d, h (EPW hour-ending), tOut, tDew (C), wind (m/s), tSky (C), "
+                   "rain3h (mm), hrsAfterSunset", "samples": samples}, f, separators=(",", ":"))
+    print(f"[+] Wrote {len(samples)} night samples -> {args.night_out}")
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     print(f"[+] Wrote {args.out}")
@@ -198,6 +295,11 @@ def main():
         eff = {x: round(v / s["hours"], 1) for x, v in sp["degreeHours"].items()}
         print(f"  {k:<7} {s['hours']} h  effective dT at 24 C: {eff}  "
               f"excess humidity {sp['excessHumidityGh'] / s['hours']:.2f} g/kg  solar {s['solarKwhM2']}")
+    print("  Night scan (reference facade defect): month  good%  |dT|>=10K%  meanTout  contrastK  wet%")
+    for m, v in data["nightScan"]["byMonth"].items():
+        print(f"    {m:>2}  {v['goodShare']:.0%}  {v['deltaT10Share']:.0%}  {v['meanTOut']}  {v['meanContrastK']}  {v['wetShare']:.0%}")
+    for h, v in data["nightScan"]["byHourEnding"].items():
+        print(f"    hour-ending {h:>2}: good {v['goodShare']:.0%}, contrast {v['meanContrastK']} K, wind {v['meanWind']}")
 
 
 if __name__ == "__main__":

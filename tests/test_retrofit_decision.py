@@ -267,3 +267,98 @@ def test_default_tariff_is_cited_msedcl_ht2():
 def test_tariffs_match_engine_ts():
     ts = jp.parse_ts_export(jp.ENGINE_TS, "TARIFFS", opener="{")
     assert {k: v["rate"] for k, v in ts.items()} == {k: v["rate"] for k, v in jp.TARIFFS.items()}
+
+
+# ------------------------------------------------------------------------------
+# Drone scan: forward model, inverse U, warnings
+# ------------------------------------------------------------------------------
+
+GOOD_NIGHT = dict(t_in=24.0, t_out=15.8, t_sky=-0.79, wind=0.0, hrs=8.2)   # pilot scan night (Jan)
+
+
+def _scan(u_spec, u_meas, t_in, t_out, t_sky, wind, orientation="North"):
+    f = jp.sky_view_factor(orientation)
+    ts = jp.forward_surface_temperature(u_spec, t_in, t_out, t_sky, wind, f)
+    td = jp.forward_surface_temperature(u_meas, t_in, t_out, t_sky, wind, f)
+    return td, ts
+
+
+def test_forward_model_satisfies_energy_balance():
+    td, _ = _scan(1.0, 2.5, 24, 29, 18, 2)
+    q_out = jp.outer_surface_heat_flux(td, 29, 18, 2, 0.5)
+    assert q_out == pytest.approx(jp.inner_conductance(2.5) * (td - 24), abs=1e-6)
+
+
+def test_cooled_building_defect_is_cold_spot():
+    # warm humid night, outdoor environment warmer than the cooled interior
+    td, ts = _scan(1.0, 2.5, 24, 30, jp.sky_temperature_c(30, 420), 1.5)
+    assert td < ts
+    e = jp.estimate_u_from_scan(1.0, td, ts, 24, 30, jp.sky_temperature_c(30, 420), 1.5, "North", 5)
+    assert e["spot"] == "cold" and e["heat_flow"] == "inward"
+
+
+def test_cool_night_defect_is_warm_spot():
+    td, ts = _scan(1.0, 2.5, 24, 16, 0, 0.5)
+    assert td > ts
+    assert jp.estimate_u_from_scan(1.0, td, ts, 24, 16, 0, 0.5, "North", 6)["spot"] == "warm"
+
+
+@pytest.mark.parametrize("u_spec,u_meas,orientation", [(2.8, 4.5, "North"), (0.6, 3.0, "West"), (0.9, 1.8, "Roof"), (1.5, 4.2, "Entrance")])
+def test_ratio_method_recovers_u_in_good_conditions(u_spec, u_meas, orientation):
+    n = GOOD_NIGHT
+    td, ts = _scan(u_spec, u_meas, n["t_in"], n["t_out"], n["t_sky"], n["wind"], orientation)
+    e = jp.estimate_u_from_scan(u_spec, td, ts, n["t_in"], n["t_out"], n["t_sky"], n["wind"], orientation, n["hrs"])
+    assert e["u_estimate"] == pytest.approx(u_meas, rel=0.10)          # conductance ratio (used)
+    assert e["u_ratio_corrected"] == pytest.approx(u_meas, rel=1e-6)   # exact under the model
+    assert e["u_ratio"] == pytest.approx(u_meas, rel=0.20)             # textbook flux ratio: biased low at calm nights
+
+
+def _codes(**kw):
+    base = dict(t_in=24.0, t_out=10.0, wind_ms=1.0, orientation="North", hours_after_sunset=6.0, wet=False, contrast_k=2.0)
+    base.update(kw)
+    return {w["code"] for w in jp.scan_warnings(**base)}
+
+
+def test_each_warning_fires_on_its_case():
+    assert _codes() == set()
+    assert _codes(t_out=20.0) == {"small_delta_t"}
+    assert _codes(wind_ms=5.0) == {"high_wind"}
+    assert _codes(orientation="West", hours_after_sunset=2.0) == {"too_soon_after_sunset"}
+    assert _codes(orientation="North", hours_after_sunset=2.0) == set()   # north walls hold little solar heat
+    assert _codes(wet=True) == {"wet_surface"}
+    assert _codes(contrast_k=0.5) == {"undetectable"}
+
+
+def test_weak_heat_flow_warning():
+    # outdoor environment close to indoor: almost no heat flow through the sound wall
+    td, ts = _scan(1.0, 2.5, 24, 24.5, 20, 1)
+    e = jp.estimate_u_from_scan(1.0, td, ts, 24, 24.5, 20, 1, "North", 6)
+    assert "weak_heat_flow" in {w["code"] for w in e["warnings"]}
+    assert e["confidence"] == "low"
+
+
+def test_hotspot_scans_reproduce_degraded_u():
+    for h in jp.load_hotspots():
+        sc = h["scan"]
+        f = jp.sky_view_factor(h["facadeOrientation"])
+        args = (sc["tInside"], sc["tOutside"], sc["tSky"], sc["windMs"], f)
+        assert jp.forward_surface_temperature(h["degradedU"], *args) == pytest.approx(sc["tSurfaceDefect"], abs=0.006)
+        assert jp.forward_surface_temperature(h["specifiedU"], *args) == pytest.approx(sc["tSurfaceSound"], abs=0.006)
+        e = jp.estimate_u_from_scan(h["specifiedU"], sc["tSurfaceDefect"], sc["tSurfaceSound"], sc["tInside"],
+                                    sc["tOutside"], sc["tSky"], sc["windMs"], h["facadeOrientation"], sc["hoursAfterSunset"])
+        assert e["u_estimate"] == pytest.approx(h["degradedU"], rel=0.05)   # 0.01 K rounding only
+
+
+def test_predictor_estimates_u_from_scan_when_missing():
+    n = GOOD_NIGHT
+    td, ts = _scan(0.6, 1.4, n["t_in"], n["t_out"], n["t_sky"], n["wind"], "West")
+    res = JouleScanPredictor(use_ml=False).predict({
+        "Anomaly_Type": "Insulation Gap", "Orientation": "West", "Defect_Area_m2": 150, "U_specified_W_m2K": 0.6,
+        "T_inside_BMS_C": n["t_in"], "T_surface_defect_C": td, "T_surface_sound_C": ts, "T_outside_scan_C": n["t_out"],
+        "T_sky_C": n["t_sky"], "Wind_scan_m_s": n["wind"], "Hours_after_sunset": n["hrs"],
+    })
+    assert res["Input_Summary"]["U_measured_source"].startswith("drone scan")
+    assert res["Input_Summary"]["U_measured_W_m2K"] == pytest.approx(1.4, rel=0.01)
+    assert res["Scan"]["Spot"] == "warm"
+    with pytest.raises(ValueError):
+        JouleScanPredictor(use_ml=False).predict({"Anomaly_Type": "Insulation Gap"})
