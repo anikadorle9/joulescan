@@ -494,3 +494,5 @@ p {
 .js-out { font-size: 11px; font-weight: 600; color: #b91c1c; }
 .js-total-row td { background: var(--color-canvas-soft); border-top: 2px solid var(--color-hairline); }
 tr.selected-row td { background-color: #f0f7ff !important; }
+#anomaliesTable td, #retrofitPlan td { white-space: nowrap; }
+.js-prio, .js-sev { white-space: nowrap; }

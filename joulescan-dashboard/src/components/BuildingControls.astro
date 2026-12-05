@@ -165,7 +165,7 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
         </div>
         <div class="out-row">
           <span class="out-label">5-Year NPV</span>
-          <span class="out-val out-val--green text-mono">₹<strong id="outNpv5">{lakhs(R.fiveYearNpvInr)}</strong>L</span>
+          <span class={`out-val text-mono ${R.fiveYearNpvInr >= 0 ? 'out-val--green' : 'out-val--red'}`} id="outNpv5Wrap">₹<strong id="outNpv5">{lakhs(R.fiveYearNpvInr)}</strong>L</span>
         </div>
       </div>
 
@@ -332,6 +332,7 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 
   .out-val--blue { color: #0066ff; }
   .out-val--green { color: #16a34a; }
+  .out-val--red { color: #dc2626; }
 
   .out-formula {
     font-size: 11px;
@@ -408,6 +409,9 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
     set('outSavings', lakhs(r.totalAnnualSavingsInr, 2));
     set('outPayback', formatMonths(r.simplePaybackMonths));
     set('outNpv5', lakhs(r.fiveYearNpvInr));
+    const npvWrap = document.getElementById('outNpv5Wrap');
+    npvWrap?.classList.toggle('out-val--green', r.fiveYearNpvInr >= 0);
+    npvWrap?.classList.toggle('out-val--red', r.fiveYearNpvInr < 0);
     set('outCo2e', r.totalCarbonReductionTons.toFixed(1));
   });
 
