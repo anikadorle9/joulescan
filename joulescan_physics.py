@@ -5,9 +5,12 @@ Single source of truth for JouleScan physics, finance and retrofit decisions.
 
 Everything numeric that a user sees (heat gain, kWh, Rs, payback, NPV, CO2, the
 chosen product, priority and severity) is computed here with explicit rules.
-Loads counted: conduction through the defect (dU x A x dT), the latent
-(humidity) load of air leaks, and the solar gain a film or cool-roof coating
-keeps out.
+Loads counted: conduction through the defect, the latent (humidity) load of
+air leaks, and the solar gain a film or cool-roof coating keeps out. The
+climate comes from a typical-year weather file (Mumbai TMYx 2011-2025),
+summarised by build_weather_summary.py into src/data/weather_mumbai.json:
+degree-hours (air for glass and leaks, sol-air for walls and roofs), excess
+humidity and solar radiation over the building's cooling schedule.
 
 The ML models in joulescan_inference.py are surrogates trained on synthetic
 data; they never override these numbers.
@@ -33,7 +36,11 @@ from typing import Any, Dict, List, Optional
 # CONSTANTS (decisions D0 in JOULESCAN_CONTEXT_AND_FIXES.md)
 # ==============================================================================
 
-ACCESS_OVERHEAD = 0.25          # D0-1: access / installation overhead on material + labour
+ACCESS_OVERHEAD = 0.25          # D0-1: access / installation overhead for facade work (rope access / scaffold)
+LOW_ACCESS_OVERHEAD = 0.05      # roof and ground-level entrance: reached without scaffold or rope access
+LOW_ACCESS_ORIENTATIONS = ("Roof", "Entrance")
+PACKAGE_MAX_MONTHS = 36.0       # recommended package: fixes whose payback is at most 3 years
+SAVINGS_UNCERTAINTY = 0.20      # +/- band on annual savings shown with every payback
 TARIFF_ESCALATION = 0.05        # D0-2: electricity tariff escalation per year
 DISCOUNT_RATE = 0.08            # D0-3: discount rate (cost of capital)
 GRID_EMISSION_FACTOR = 0.72     # D0-5: kg CO2 per kWh (CEA CO2 baseline database)
@@ -88,25 +95,20 @@ LINEAR_M_PER_M2_BY_CLASS = {
 }
 
 # ------------------------------------------------------------------------------
+# Climate (weather file) and schedules
+# ------------------------------------------------------------------------------
+SCHEDULES = ("office", "24x7")
+DEFAULT_SCHEDULE = "office"
+DEFAULT_SETPOINT = 24.0
+SETPOINT_MIN, SETPOINT_MAX = 22.0, 26.0
+FACADES = ("North", "East", "South", "West")
+# Glass and air leaks see outdoor air temperature; opaque walls and roofs see
+# the sol-air temperature of their orientation (sun on the surface).
+AIR_TEMPERATURE_CLASSES = ("Window Seal", "Air Infiltration", "Glazing Degradation")
+
+# ------------------------------------------------------------------------------
 # Solar gain (glazing film / glass and cool-roof coatings)
 # ------------------------------------------------------------------------------
-# Approximate annual solar radiation incident on each surface, kWh/m2/yr, for
-# Mumbai (19 N; global horizontal ~1,950 kWh/m2/yr). Other climates scale
-# this with solar_scale. Values to calibrate with city TMY data.
-SOLAR_IRRADIANCE_KWH_M2_YR = {
-    "North": 450.0,
-    "East": 950.0,
-    "South": 1050.0,
-    "West": 950.0,
-    "Roof": 1950.0,      # horizontal
-    "Entrance": 850.0,   # facade average
-}
-SOLAR_IRRADIANCE_DEFAULT = 850.0   # unknown orientation: facade average
-# Sun-hours in a year. Solar gain only costs money while the building is
-# cooled, so the share of a year's sun that counts is
-# min(1, cooling_hours / DAYLIGHT_HOURS) (cooling hours assumed to fall in
-# daylight first, true for offices).
-DAYLIGHT_HOURS = 4380.0
 # ASHRAE summer exterior surface film coefficient, W/m2K. A roof that absorbs
 # a fraction alpha of irradiance I runs alpha x I / h_o hotter (sol-air), so a
 # coating that lowers alpha by d_alpha cuts heat through the roof by
@@ -119,6 +121,9 @@ SOLAR_MODE_BY_CLASS = {
     "Glazing Degradation": "shgc",
     "Uninsulated Roof": "absorptance",
 }
+# Fallback when a Defect is built by hand without solar_irradiance: the
+# weather file's annual (24x7) irradiance x min(1, hours / DAYLIGHT_HOURS).
+DAYLIGHT_HOURS = 4380.0
 
 # ------------------------------------------------------------------------------
 # Latent (humidity) load of air leaks
@@ -130,20 +135,22 @@ SOLAR_MODE_BY_CLASS = {
 AIR_SENSIBLE_FACTOR = 1.23
 AIR_LATENT_FACTOR = 3.01
 LATENT_CLASSES = ("Air Infiltration", "Window Seal")
-# Outdoor minus indoor humidity ratio, g/kg, averaged over cooling hours.
-# Mumbai default: outdoor ~17.5 g/kg vs ~9.5 g/kg at 24 C / 50% RH.
-DEFAULT_HUMIDITY_DELTA = 8.0
+# Used only when a Defect is built by hand: Mumbai TMYx office-hours mean
+# excess humidity at 24 C / 50% RH (8.4 g/kg).
+DEFAULT_HUMIDITY_DELTA = 8.4
 
-# City climate presets: (humidity delta g/kg, solar scale vs Mumbai)
+# City presets relative to Mumbai's weather file: (humidity scale, solar scale).
+# Only Mumbai is from a weather file; the others are approximate until their
+# EPW summaries are added (run build_weather_summary.py on the city's TMYx).
 CLIMATES = {
-    "Mumbai": (8.0, 1.00),
-    "Chennai": (8.5, 1.05),
-    "Kolkata": (8.0, 0.95),
-    "Delhi NCR": (5.0, 0.97),
-    "Ahmedabad": (4.5, 1.05),
-    "Pune": (4.5, 1.00),
-    "Hyderabad": (4.0, 1.05),
-    "Bengaluru": (3.0, 1.00),
+    "Mumbai": (1.00, 1.00),
+    "Chennai": (1.06, 1.05),
+    "Kolkata": (1.00, 0.95),
+    "Delhi NCR": (0.63, 0.97),
+    "Ahmedabad": (0.56, 1.05),
+    "Pune": (0.56, 1.00),
+    "Hyderabad": (0.50, 1.05),
+    "Bengaluru": (0.38, 1.00),
 }
 
 # ------------------------------------------------------------------------------
@@ -154,6 +161,7 @@ DASHBOARD_SRC = os.path.join(REPO_DIR, "joulescan-dashboard", "src")
 ANOMALIES_TS = os.path.join(DASHBOARD_SRC, "data", "anomalies.ts")
 RETROFITS_TS = os.path.join(DASHBOARD_SRC, "data", "retrofits.ts")
 ENGINE_TS = os.path.join(DASHBOARD_SRC, "utils", "engine.ts")
+WEATHER_JSON = os.path.join(DASHBOARD_SRC, "data", "weather_mumbai.json")
 
 
 # ==============================================================================
@@ -170,33 +178,34 @@ def latent_heat_gain_kw(delta_u: float, area_m2: float, humidity_delta: float) -
     return delta_u * area_m2 * (AIR_LATENT_FACTOR / AIR_SENSIBLE_FACTOR) * max(0.0, humidity_delta) / 1000.0
 
 
-def solar_irradiance(orientation: str, solar_scale: float = 1.0) -> float:
-    """Annual irradiance on the surface, kWh/m2/yr."""
-    return SOLAR_IRRADIANCE_KWH_M2_YR.get(orientation, SOLAR_IRRADIANCE_DEFAULT) * solar_scale
-
-
-def solar_fraction(cooling_hours: float) -> float:
-    """Share of the year's sun that falls in cooled hours."""
-    return min(1.0, cooling_hours / DAYLIGHT_HOURS)
-
-
-def solar_heat_saved_kwh(
-    mode: Optional[str], improvement: float, area_m2: float, irradiance: float,
-    cooling_hours: float, u_roof: float,
-) -> float:
+def solar_heat_saved_kwh(mode: Optional[str], improvement: float, area_m2: float, irradiance: float, u_roof: float) -> float:
     """
-    Annual heat (kWh thermal) a solar-control product keeps out.
-      glass:      A x I x f x dSHGC
-      cool roof:  A x I x f x d_alpha x U / h_o
+    Annual heat (kWh thermal) a solar-control product keeps out, from the
+    irradiance on the surface during cooled hours (kWh/m2).
+      glass:      A x I x dSHGC
+      cool roof:  A x I x d_alpha x U / h_o
     """
     if mode is None or improvement <= 0:
         return 0.0
-    base = area_m2 * irradiance * solar_fraction(cooling_hours) * improvement
+    base = area_m2 * irradiance * improvement
     if mode == "shgc":
         return base
     if mode == "absorptance":
         return base * u_roof / EXTERIOR_FILM_COEFF
     raise ValueError(f"Unknown solar mode {mode!r}")
+
+
+def access_overhead_for(orientation: str, facade_overhead: float = ACCESS_OVERHEAD) -> float:
+    """Roof and ground-level entrance work needs no scaffold or rope access."""
+    return LOW_ACCESS_OVERHEAD if orientation in LOW_ACCESS_ORIENTATIONS else facade_overhead
+
+
+def payback_band(capex: float, annual_savings: float, uncertainty: float = SAVINGS_UNCERTAINTY):
+    """(low, high) payback months if savings are +/- uncertainty."""
+    return (
+        payback_months(capex, annual_savings * (1 + uncertainty)),
+        payback_months(capex, annual_savings * (1 - uncertainty)),
+    )
 
 
 def annual_kwh(q_kw: float, cooling_hours: float, cop: float) -> float:
@@ -253,6 +262,88 @@ def severity_from_heat_gain(q_kw: float) -> str:
     if q_kw >= SEVERITY_MEDIUM_MIN_KW:
         return "Medium"
     return "Low"
+
+
+# ==============================================================================
+# WEATHER (typical year, summarised by build_weather_summary.py)
+# ==============================================================================
+
+_WEATHER_CACHE: Dict[str, Any] = {}
+
+
+def load_weather(path: str = WEATHER_JSON) -> Dict[str, Any]:
+    if path not in _WEATHER_CACHE:
+        with open(path, encoding="utf-8") as f:
+            _WEATHER_CACHE[path] = json.load(f)
+    return _WEATHER_CACHE[path]
+
+
+def _setpoint_value(sched: Dict[str, Any], setpoint: float, getter) -> float:
+    """Linear interpolation between the integer setpoints in the weather JSON."""
+    sp = min(SETPOINT_MAX, max(SETPOINT_MIN, float(setpoint)))
+    lo = math.floor(sp)
+    hi = min(int(SETPOINT_MAX), lo + 1)
+    v_lo = getter(sched["setpoints"][str(lo)])
+    if hi == lo:
+        return v_lo
+    v_hi = getter(sched["setpoints"][str(hi)])
+    return v_lo + (v_hi - v_lo) * (sp - lo)
+
+
+def surface_key(defect_type: str, orientation: str) -> str:
+    """Which degree-hours apply: 'air' for glass and leaks, else the sol-air surface."""
+    if defect_type in AIR_TEMPERATURE_CLASSES:
+        return "air"
+    if orientation == "Roof" or defect_type == "Uninsulated Roof":
+        return "Roof"
+    return orientation if orientation in FACADES else "air"
+
+
+def surface_solar(sched: Dict[str, Any], orientation: str) -> float:
+    """kWh/m2 on the surface over the schedule; facade average if unknown."""
+    sol = sched["solarKwhM2"]
+    if orientation in sol:
+        return sol[orientation]
+    return sum(sol[f] for f in FACADES) / len(FACADES)
+
+
+@dataclass
+class DefectClimate:
+    delta_t: float            # effective dT = degree-hours / hours (C)
+    cooling_hours: float      # hours in the schedule
+    humidity_delta: float     # mean excess humidity over the schedule (g/kg)
+    solar_irradiance: float   # kWh/m2 on the surface over the schedule
+
+
+def defect_climate(
+    defect_type: str,
+    orientation: str,
+    schedule: str = DEFAULT_SCHEDULE,
+    setpoint: float = DEFAULT_SETPOINT,
+    humidity_scale: float = 1.0,
+    solar_scale: float = 1.0,
+    weather: Optional[Dict[str, Any]] = None,
+) -> DefectClimate:
+    weather = weather or load_weather()
+    if schedule not in weather["schedules"]:
+        raise ValueError(f"Unknown schedule {schedule!r}. Valid: {', '.join(weather['schedules'])}")
+    sched = weather["schedules"][schedule]
+    hours = float(sched["hours"])
+    key = surface_key(defect_type, orientation)
+    dh = _setpoint_value(sched, setpoint, lambda x: x["degreeHours"][key])
+    gh = _setpoint_value(sched, setpoint, lambda x: x["excessHumidityGh"])
+    return DefectClimate(
+        delta_t=dh / hours,
+        cooling_hours=hours,
+        humidity_delta=gh / hours * humidity_scale,
+        solar_irradiance=surface_solar(sched, orientation) * solar_scale,
+    )
+
+
+def fallback_solar_irradiance(orientation: str, cooling_hours: float) -> float:
+    """Irradiance for a hand-built Defect with no solar_irradiance given."""
+    annual = surface_solar(load_weather()["schedules"]["24x7"], orientation)
+    return annual * min(1.0, cooling_hours / DAYLIGHT_HOURS)
 
 
 # ==============================================================================
@@ -485,8 +576,8 @@ class Defect:
     orientation: str = ""
     floor: Any = None
     id: str = ""
-    humidity_delta: float = DEFAULT_HUMIDITY_DELTA  # g/kg, outdoor - indoor
-    solar_scale: float = 1.0                         # city irradiance vs Mumbai
+    humidity_delta: float = DEFAULT_HUMIDITY_DELTA  # g/kg, mean excess outdoor over indoor in cooled hours
+    solar_irradiance: Optional[float] = None         # kWh/m2 on the surface in cooled hours (None: fallback)
 
     def validate(self) -> None:
         if self.defect_type not in DEFECT_CLASSES:
@@ -523,6 +614,7 @@ class ProductEvaluation:
     kwh_saved: float
     inr_saved: float
     capex: float
+    access_overhead: float
     payback_months: float
     npv_5: float
     npv_life: float
@@ -582,13 +674,17 @@ def evaluate_product(
     latent_saved = (
         latent_heat_gain_kw(du_saved, d.area_m2, d.humidity_delta) if d.defect_type in LATENT_CLASSES else 0.0
     )
+    irradiance = (
+        d.solar_irradiance if d.solar_irradiance is not None
+        else fallback_solar_irradiance(d.orientation, d.cooling_hours)
+    )
     solar_saved = solar_heat_saved_kwh(
-        SOLAR_MODE_BY_CLASS.get(d.defect_type), p.solar_improvement, d.area_m2,
-        solar_irradiance(d.orientation, d.solar_scale), d.cooling_hours, u_post,
+        SOLAR_MODE_BY_CLASS.get(d.defect_type), p.solar_improvement, d.area_m2, irradiance, u_post,
     )
     kwh_saved = annual_kwh(q_saved + latent_saved, d.cooling_hours, d.cop) + solar_saved / d.cop
     inr_saved = annual_inr(kwh_saved, d.tariff)
-    capex = p.cost_per_m2 * d.area_m2 * (1 + access_overhead)
+    overhead = access_overhead_for(d.orientation, access_overhead)
+    capex = p.cost_per_m2 * d.area_m2 * (1 + overhead)
     npv_life = npv(capex, inr_saved, p.expected_life_years, escalation, discount)
     return ProductEvaluation(
         product_id=p.id,
@@ -603,6 +699,7 @@ def evaluate_product(
         kwh_saved=kwh_saved,
         inr_saved=inr_saved,
         capex=capex,
+        access_overhead=overhead,
         payback_months=payback_months(capex, inr_saved),
         npv_5=npv(capex, inr_saved, NPV_SHORT_YEARS, escalation, discount),
         npv_life=npv_life,
@@ -694,6 +791,10 @@ def building_plan(
     higher Rs saved), build the plan table with cumulative capex / savings,
     and report totals. With a budget, defects are funded strictly in ranked
     order until the next one no longer fits; that one and all later ones are out.
+
+    The recommended package is the funded defects whose payback is at most
+    PACKAGE_MAX_MONTHS; its totals are the headline numbers ("totals"). The
+    totals for every funded defect are in "all_totals".
     """
     order = sorted(decisions, key=lambda d: (d.chosen.payback_months, -d.chosen.inr_saved))
     rows, cum_capex, cum_savings = [], 0.0, 0.0
@@ -708,6 +809,7 @@ def building_plan(
         if in_plan:
             cum_capex += c.capex
             cum_savings += c.inr_saved
+        pb_low, pb_high = payback_band(c.capex, c.inr_saved)
         rows.append(
             {
                 "rank": rank,
@@ -720,29 +822,77 @@ def building_plan(
                 "kwh_saved": c.kwh_saved,
                 "co2_saved_t": c.co2_saved_t,
                 "payback_months": None if math.isinf(c.payback_months) else c.payback_months,
+                "payback_low": None if math.isinf(pb_low) else pb_low,
+                "payback_high": None if math.isinf(pb_high) else pb_high,
                 "priority": dec.priority,
+                "priority_range": sorted({priority_from_payback(pb_low), priority_from_payback(pb_high)}),
                 "severity": dec.quantification.severity,
                 "not_economic": dec.not_economic,
                 "in_plan": in_plan,
+                "in_package": in_plan and c.payback_months <= PACKAGE_MAX_MONTHS,
                 "cumulative_capex": cum_capex if in_plan else None,
                 "cumulative_savings": cum_savings if in_plan else None,
             }
         )
 
+    def _totals(sel: List[Dict[str, Any]]) -> Dict[str, Any]:
+        capex = sum(r["capex"] for r in sel)
+        savings = sum(r["inr_saved"] for r in sel)
+        low, high = payback_band(capex, savings)
+        return {
+            "capex": capex,
+            "annual_savings": savings,
+            "annual_kwh_saved": sum(r["kwh_saved"] for r in sel),
+            "payback_months": (capex / savings * 12.0) if savings > 0 else None,
+            "payback_low": None if math.isinf(low) else low,
+            "payback_high": None if math.isinf(high) else high,
+            "npv_5": npv(capex, savings, NPV_SHORT_YEARS, escalation, discount),
+            "co2_t": sum(r["co2_saved_t"] for r in sel),
+            "defects": len(sel),
+        }
+
     funded = [r for r in rows if r["in_plan"]]
-    total_capex = sum(r["capex"] for r in funded)
-    total_savings = sum(r["inr_saved"] for r in funded)
-    totals = {
-        "capex": total_capex,
-        "annual_savings": total_savings,
-        "annual_kwh_saved": sum(r["kwh_saved"] for r in funded),
-        "payback_months": (total_capex / total_savings * 12.0) if total_savings > 0 else None,
-        "npv_5": npv(total_capex, total_savings, NPV_SHORT_YEARS, escalation, discount),
-        "co2_t": sum(r["co2_saved_t"] for r in funded),
-        "defects_in_plan": len(funded),
-        "defects_out_of_plan": len(rows) - len(funded),
+    package = [r for r in rows if r["in_package"]]
+    totals = {**_totals(package), "defects_in_plan": len(funded), "defects_out_of_plan": len(rows) - len(funded)}
+    return {
+        "budget": budget,
+        "package_max_months": PACKAGE_MAX_MONTHS,
+        "rows": rows,
+        "totals": totals,              # recommended package (headline)
+        "all_totals": _totals(funded),  # every funded defect
     }
-    return {"budget": budget, "rows": rows, "totals": totals}
+
+
+# ==============================================================================
+# ASSUMPTIONS (every number the engine relies on, with its source)
+# Mirrored in README.md and baked into ai_predictions.json for the dashboard.
+# ==============================================================================
+
+ASSUMPTIONS: List[Dict[str, str]] = [
+    {"item": "Weather", "value": "Mumbai Santacruz (WMO 430030) TMYx 2011-2025",
+     "source": "climate.onebuilding.org, from NOAA NCEI ISD + ECMWF ERA5; cross-checked against ISHRAE 2014 Mumbai (not redistributed)"},
+    {"item": "Schedules", "value": "Office Mon-Fri 09:00-19:00 (2,600 h); 24x7 (8,760 h)", "source": "Typical Indian office hours; hospitals, hotels and data centres run continuously"},
+    {"item": "Indoor condition", "value": "Setpoint 22-26 C (default 24), 50% RH", "source": "ECBC 2017 / ASHRAE 55 comfort range"},
+    {"item": "Conduction", "value": "Q = dU x A x degree-hours / hours", "source": "Steady-state conduction; degree-hours from the weather file"},
+    {"item": "Sol-air temperature", "value": "T_o + 0.7 x I / 17 (- 3.9 K on roofs)", "source": "ASHRAE Fundamentals Ch. 18 (alpha/h_o for medium-colour surfaces, horizontal long-wave correction)"},
+    {"item": "Glass and air leaks", "value": "Outdoor air degree-hours", "source": "Glass solar gain is counted separately through SHGC"},
+    {"item": "Latent load of leaks", "value": "dU x A x (3.01/1.23) x dW", "source": "ASHRAE Fundamentals air-load factors (1.23 W per L/s.K sensible, 3.01 W per L/s.(g/kg) latent)"},
+    {"item": "Excess humidity", "value": "Mean max(0, W_out - W_in) over cooled hours", "source": "Weather file; W_in at setpoint and 50% RH"},
+    {"item": "Solar on surfaces", "value": "Isotropic sky, ground reflectance 0.2", "source": "Weather file (DNI, DHI, GHI), standard transposition"},
+    {"item": "Glass film saving", "value": "A x I x dSHGC", "source": "dSHGC = product shgcImprovement (manufacturer data, retrofits.ts)"},
+    {"item": "Cool roof saving", "value": "A x I x d_alpha x U / 17", "source": "Sol-air change; d_alpha = product shgcImprovement (SRI-rated coatings)"},
+    {"item": "Post-retrofit U", "value": "max(0.9 x U_spec, U_meas - product U reduction)", "source": "Product averageUValueDelta (retrofits.ts); cannot beat 90% of design U"},
+    {"item": "System COP", "value": "2.8 (editable)", "source": "Chiller + chilled-water pumps + cooling tower + AHU fans; Indian commercial plants run about 0.9-1.3 kW/TR (ISHRAE / BEE audit benchmarks)"},
+    {"item": "Electricity tariff", "value": "Rs 13.5/kWh all-in marginal (editable)", "source": "ASSUMPTION, to verify against the MERC tariff order (energy + wheeling + FAC + electricity duty) for the target utility and category"},
+    {"item": "Tariff escalation", "value": "5% per year", "source": "D0-2"},
+    {"item": "Discount rate", "value": "8% per year", "source": "D0-3"},
+    {"item": "Grid emission factor", "value": "0.72 kg CO2/kWh", "source": "CEA CO2 Baseline Database"},
+    {"item": "Access overhead", "value": "25% facade, 5% roof and ground-level entrance", "source": "Contractor practice: facade work needs rope access or scaffold; roof and ground do not"},
+    {"item": "Catalog unit conversions", "value": "2.3 m joint/m2, 12 m per cartridge, 4 m2 per door set, 3.3 m slab edge/m2", "source": "Typical facade geometry (see constants)"},
+    {"item": "Recommended package", "value": "Fixes with payback <= 36 months", "source": "Energy-audit practice: recommend measures that pay back"},
+    {"item": "Uncertainty band", "value": "Savings +/- 20%", "source": "Weather-year variation (TMYx vs ISHRAE agree within ~10-20%), drone U-value error, real operating hours"},
+    {"item": "Other cities", "value": "Humidity and solar scaled from Mumbai", "source": "APPROXIMATE until each city's TMYx is summarised"},
+]
 
 
 # ==============================================================================
@@ -750,21 +900,29 @@ def building_plan(
 # ==============================================================================
 
 def hotspot_to_defect(h: Dict[str, Any], building: Dict[str, Any]) -> Defect:
-    """Build a Defect from an anomalies.ts entry and engine.ts default building params."""
+    """Build a Defect from an anomalies.ts entry and engine.ts building params (climate from the weather file)."""
+    orientation = h.get("facadeOrientation", "")
+    clim = defect_climate(
+        h["category"], orientation,
+        schedule=building.get("schedule", DEFAULT_SCHEDULE),
+        setpoint=float(building.get("tInside", DEFAULT_SETPOINT)),
+        humidity_scale=float(building.get("humidityScale", 1.0)),
+        solar_scale=float(building.get("solarScale", 1.0)),
+    )
     return Defect(
         id=h["id"],
         defect_type=h["category"],
         area_m2=float(h["areaM2"]),
         u_specified=float(h["specifiedU"]),
         u_measured=float(h["degradedU"]),
-        delta_t=float(building["deltaT"]),
-        cooling_hours=float(building["coolingHours"]),
+        delta_t=clim.delta_t,
+        cooling_hours=clim.cooling_hours,
         cop=float(building["chillerCop"]),
         tariff=float(building["electricityTariff"]),
-        orientation=h.get("facadeOrientation", ""),
+        orientation=orientation,
         floor=h.get("floorLevel"),
-        humidity_delta=float(building.get("humidityDelta", DEFAULT_HUMIDITY_DELTA)),
-        solar_scale=float(building.get("solarScale", 1.0)),
+        humidity_delta=clim.humidity_delta,
+        solar_irradiance=clim.solar_irradiance,
     )
 
 
@@ -791,5 +949,6 @@ if __name__ == "__main__":
     for r in plan["rows"]:
         pb = "inf" if r["payback_months"] is None else f"{r['payback_months']:.1f}"
         print(f"  #{r['rank']} {r['id']} {r['defect_type']:<20} {r['product'][:40]:<40} capex {r['capex']:>10,.0f}  Rs/yr {r['inr_saved']:>9,.0f}  {pb:>6} mo  {r['priority']}  {r['severity']}")
-    t = plan["totals"]
-    print(f"\nTotals: capex {t['capex']:,.0f}  savings {t['annual_savings']:,.0f}/yr  payback {t['payback_months']:.1f} mo  NPV5 {t['npv_5']:,.0f}  CO2 {t['co2_t']:.1f} t/yr")
+    for name, t in (("Recommended package", plan["totals"]), ("All defects", plan["all_totals"])):
+        print(f"\n{name} ({t['defects']} defects): capex {t['capex']:,.0f}  savings {t['annual_savings']:,.0f}/yr  "
+              f"payback {t['payback_months']:.1f} mo ({t['payback_low']:.1f}-{t['payback_high']:.1f})  NPV5 {t['npv_5']:,.0f}  CO2 {t['co2_t']:.1f} t/yr")

@@ -130,7 +130,7 @@ def test_building_plan_ranks_by_payback_and_respects_budget(catalog):
     plan = jp.building_plan(decisions)
     paybacks = [r["payback_months"] for r in plan["rows"]]
     assert paybacks == sorted(paybacks)
-    assert plan["totals"]["capex"] == pytest.approx(sum(d.chosen.capex for d in decisions))
+    assert plan["all_totals"]["capex"] == pytest.approx(sum(d.chosen.capex for d in decisions))
     t = plan["totals"]
     assert t["npv_5"] == pytest.approx(jp.npv(t["capex"], t["annual_savings"], 5))
 
@@ -165,35 +165,88 @@ def test_latent_load_adds_to_leak_classes_only(catalog):
 def test_solar_film_saving(catalog):
     west = jp.Defect(
         id="G", defect_type="Glazing Degradation", area_m2=320, u_specified=2.2, u_measured=3.45,
-        delta_t=19, cooling_hours=3000, cop=3.5, tariff=11, orientation="West",
+        delta_t=6.3, cooling_hours=2600, cop=2.8, tariff=13.5, orientation="West", solar_irradiance=665.0,
     )
     film = next(p for p in catalog if p.defect_class == "Glazing Degradation" and "Garware" in p.brand)
     e = jp.evaluate_product(west, film)
-    solar_th = 320 * 950 * (3000 / 4380) * film.solar_improvement
+    solar_th = 320 * 665.0 * film.solar_improvement
     assert e.solar_heat_saved_kwh == pytest.approx(solar_th)
     u_post = max(0.9 * 2.2, 3.45 - film.achievable_u_reduction)
-    kwh = (3.45 - u_post) * 320 * 19 / 1000 * 3000 / 3.5 + solar_th / 3.5
+    kwh = (3.45 - u_post) * 320 * 6.3 / 1000 * 2600 / 2.8 + solar_th / 2.8
     assert e.kwh_saved == pytest.approx(kwh)
-    # 24/7: every sun-hour is cooled, so the solar share caps at 1.
-    e247 = jp.evaluate_product(jp.Defect(**{**west.__dict__, "cooling_hours": 8760}), film)
-    assert e247.solar_heat_saved_kwh == pytest.approx(320 * 950 * film.solar_improvement)
+    assert e.capex == pytest.approx(film.cost_per_m2 * 320 * 1.25)   # facade: 25% access
 
 
-def test_cool_roof_uses_sol_air(catalog):
+def test_cool_roof_uses_sol_air_and_low_access(catalog):
     roof = jp.Defect(
         id="R", defect_type="Uninsulated Roof", area_m2=550, u_specified=0.9, u_measured=1.8,
-        delta_t=19, cooling_hours=3000, cop=3.5, tariff=11, orientation="Roof", solar_scale=1.05,
+        delta_t=22.3, cooling_hours=2600, cop=2.8, tariff=13.5, orientation="Roof", solar_irradiance=1255.0,
     )
     coat = next(p for p in catalog if p.defect_class == "Uninsulated Roof")
     e = jp.evaluate_product(roof, coat)
-    expected = 550 * 1950 * 1.05 * (3000 / 4380) * coat.solar_improvement * e.u_post / 17
-    assert e.solar_heat_saved_kwh == pytest.approx(expected)
+    assert e.solar_heat_saved_kwh == pytest.approx(550 * 1255.0 * coat.solar_improvement * e.u_post / 17)
+    assert e.access_overhead == jp.LOW_ACCESS_OVERHEAD
+    assert e.capex == pytest.approx(coat.cost_per_m2 * 550 * 1.05)
 
 
-def test_dashboard_defaults_after_solar_and_latent():
+# ------------------------------------------------------------------------------
+# Weather file
+# ------------------------------------------------------------------------------
+
+def test_weather_summary_schedules():
+    w = jp.load_weather()
+    assert w["schedules"]["office"]["hours"] == 2600
+    assert w["schedules"]["24x7"]["hours"] == 8760
+    assert "TMYx" in w["source"]["dataset"]
+
+
+def test_effective_delta_t_by_surface():
+    # glass and leaks see air temperature; walls and roof see sol-air
+    air = jp.defect_climate("Window Seal", "North", "office", 24)
+    north_wall = jp.defect_climate("Insulation Gap", "North", "office", 24)
+    roof = jp.defect_climate("Uninsulated Roof", "Roof", "office", 24)
+    assert 5.5 < air.delta_t < 7.0          # Mumbai office hours average ~30 C outdoors
+    assert north_wall.delta_t > air.delta_t
+    assert roof.delta_t > north_wall.delta_t
+    assert 7.5 < air.humidity_delta < 9.5   # ~8.4 g/kg excess humidity
+    assert air.cooling_hours == 2600
+    w = jp.load_weather()["schedules"]["office"]
+    assert roof.delta_t == pytest.approx(w["setpoints"]["24"]["degreeHours"]["Roof"] / 2600)
+
+
+def test_setpoint_interpolation():
+    lo = jp.defect_climate("Window Seal", "North", "office", 24)
+    hi = jp.defect_climate("Window Seal", "North", "office", 25)
+    mid = jp.defect_climate("Window Seal", "North", "office", 24.5)
+    assert mid.delta_t == pytest.approx((lo.delta_t + hi.delta_t) / 2)
+    assert hi.delta_t < lo.delta_t   # warmer setpoint, less heat gain
+
+
+def test_unknown_schedule_raises():
+    with pytest.raises(ValueError):
+        jp.defect_climate("Window Seal", "North", "weekends", 24)
+
+
+# ------------------------------------------------------------------------------
+# Plan: recommended package and uncertainty band
+# ------------------------------------------------------------------------------
+
+def test_dashboard_plan_package_and_band():
     plan = jp.building_plan(jp.dashboard_decisions())
-    t = plan["totals"]
-    assert t["payback_months"] == pytest.approx(35.5, abs=0.1)
+    t, a = plan["totals"], plan["all_totals"]
+    pkg = [r for r in plan["rows"] if r["in_package"]]
+    assert t["defects"] == len(pkg)
+    assert all(r["payback_months"] <= jp.PACKAGE_MAX_MONTHS for r in pkg)
+    assert t["capex"] == pytest.approx(sum(r["capex"] for r in pkg))
+    assert a["defects"] == len(plan["rows"])
+    assert t["payback_months"] <= a["payback_months"]
+    assert t["payback_low"] == pytest.approx(t["payback_months"] / 1.2)
+    assert t["payback_high"] == pytest.approx(t["payback_months"] / 0.8)
     first_two = {r["defect_type"] for r in plan["rows"][:2]}
     assert first_two == {"Air Infiltration", "Window Seal"}
     assert all(r["priority"] == jp.PRIORITY_P1 for r in plan["rows"][:2])
+
+
+def test_assumptions_have_sources():
+    assert len(jp.ASSUMPTIONS) >= 15
+    assert all(x["item"] and x["value"] and x["source"] for x in jp.ASSUMPTIONS)

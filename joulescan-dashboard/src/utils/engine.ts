@@ -4,13 +4,15 @@
  * This file MIRRORS joulescan_physics.py (repo root). Constants, formulas and
  * decision rules must stay identical; if you change one side, change the other.
  *
- *   dT  = T_surface - T_inside                      (°C)
+ *   Climate from the Mumbai TMYx weather summary (data/weather_mumbai.json),
+ *   for the chosen schedule (office / 24x7) and indoor setpoint:
+ *   dT  = degree-hours / hours (air for glass and leaks, sol-air for walls/roof)
  *   dU  = U_measured - U_specified                  (W/m²K)
  *   Q   = dU × Area × dT / 1000                     (kW, sensible)
  *   Q_latent = dU × Area × (3.01/1.23) × dW / 1000  (kW, air leaks only)
  *   kWh = Q × cooling_hours / COP
- *   Solar saved (kWh thermal/yr): glass A × I × f × dSHGC,
- *     cool roof A × I × f × d_alpha × U / 17, f = min(1, hours / 4380)
+ *   Solar saved (kWh thermal/yr): glass A × I × dSHGC, cool roof A × I × d_alpha × U / 17,
+ *     I = irradiance on the surface during cooled hours (weather file)
  *   Rs  = kWh × tariff,  CO2 = kWh × 0.72 / 1000    (t/yr)
  *
  * Retrofit decision (Part C of JOULESCAN_CONTEXT_AND_FIXES.md):
@@ -26,6 +28,7 @@
  */
 import { ANOMALY_INPUTS, type AnomalyInput } from '../data/anomalies';
 import { RETROFIT_DATABASE, type RetrofitProduct } from '../data/retrofits';
+import WEATHER from '../data/weather_mumbai.json';
 
 // ── Constants (D0 decisions) ─────────────────────────────────────────────────
 export const GRID_EMISSION_FACTOR = 0.72;   // kg CO2/kWh (CEA)
@@ -43,17 +46,24 @@ export const JOINT_M_PER_CARTRIDGE = 12;    // one 600 ml cartridge ≈ 12 m of 
 export const M2_PER_DOOR_SET = 4;           // one door set ≈ 4 m² of opening
 export const SLAB_EDGE_M_PER_M2 = 3.3;      // slab-edge thermal bridge metres per m²
 
-// Solar gain (see joulescan_physics.py). Annual irradiance, kWh/m²/yr, Mumbai.
-export const SOLAR_IRRADIANCE_KWH_M2_YR: Record<string, number> = {
-  North: 450,
-  East: 950,
-  South: 1050,
-  West: 950,
-  Roof: 1950,
-  Entrance: 850,
-};
-export const SOLAR_IRRADIANCE_DEFAULT = 850;
-export const DAYLIGHT_HOURS = 4380;         // sun-hours per year
+// Access, package and uncertainty (see joulescan_physics.py)
+export const ACCESS_OVERHEAD = 0.25;        // facade work (rope access / scaffold)
+export const LOW_ACCESS_OVERHEAD = 0.05;    // roof and ground-level entrance
+export const LOW_ACCESS_ORIENTATIONS = ['Roof', 'Entrance'];
+export const PACKAGE_MAX_MONTHS = 36;       // recommended package: payback <= 3 years
+export const SAVINGS_UNCERTAINTY = 0.2;     // ± band on annual savings
+
+// Climate (weather file) and schedules
+export type Schedule = 'office' | '24x7';
+export const DEFAULT_SCHEDULE: Schedule = 'office';
+export const DEFAULT_SETPOINT = 24;
+export const SETPOINT_MIN = 22;
+export const SETPOINT_MAX = 26;
+export const FACADES = ['North', 'East', 'South', 'West'];
+export const AIR_TEMPERATURE_CLASSES = ['Window Seal', 'Air Infiltration', 'Glazing Degradation'];
+
+// Solar gain
+export const DAYLIGHT_HOURS = 4380;         // fallback only (hand-built defects)
 export const EXTERIOR_FILM_COEFF = 17;      // W/m²K, ASHRAE summer h_o
 export const SOLAR_MODE_BY_CLASS: Record<string, 'shgc' | 'absorptance'> = {
   'Glazing Degradation': 'shgc',
@@ -64,18 +74,18 @@ export const SOLAR_MODE_BY_CLASS: Record<string, 'shgc' | 'absorptance'> = {
 export const AIR_SENSIBLE_FACTOR = 1.23;    // W per L/s per K
 export const AIR_LATENT_FACTOR = 3.01;      // W per L/s per g/kg
 export const LATENT_CLASSES = ['Air Infiltration', 'Window Seal'];
-export const DEFAULT_HUMIDITY_DELTA = 8;    // g/kg, Mumbai
+export const DEFAULT_HUMIDITY_DELTA = 8.4;  // g/kg, hand-built defects only
 
-/** City presets: humidity delta (g/kg) and solar scale vs Mumbai. */
-export const CLIMATES: Record<string, { humidityDelta: number; solarScale: number }> = {
-  'Mumbai': { humidityDelta: 8.0, solarScale: 1.0 },
-  'Chennai': { humidityDelta: 8.5, solarScale: 1.05 },
-  'Kolkata': { humidityDelta: 8.0, solarScale: 0.95 },
-  'Delhi NCR': { humidityDelta: 5.0, solarScale: 0.97 },
-  'Ahmedabad': { humidityDelta: 4.5, solarScale: 1.05 },
-  'Pune': { humidityDelta: 4.5, solarScale: 1.0 },
-  'Hyderabad': { humidityDelta: 4.0, solarScale: 1.05 },
-  'Bengaluru': { humidityDelta: 3.0, solarScale: 1.0 },
+/** City presets relative to Mumbai's weather file (others approximate). */
+export const CLIMATES: Record<string, { humidityScale: number; solarScale: number }> = {
+  'Mumbai': { humidityScale: 1.0, solarScale: 1.0 },
+  'Chennai': { humidityScale: 1.06, solarScale: 1.05 },
+  'Kolkata': { humidityScale: 1.0, solarScale: 0.95 },
+  'Delhi NCR': { humidityScale: 0.63, solarScale: 0.97 },
+  'Ahmedabad': { humidityScale: 0.56, solarScale: 1.05 },
+  'Pune': { humidityScale: 0.56, solarScale: 1.0 },
+  'Hyderabad': { humidityScale: 0.5, solarScale: 1.05 },
+  'Bengaluru': { humidityScale: 0.38, solarScale: 1.0 },
 };
 
 export const DEFECT_CLASSES = [
@@ -94,16 +104,14 @@ export type Severity = 'High' | 'Medium' | 'Low';
 export interface BuildingParams {
   facadeAreaSqFt: number;       // scales hotspot areas (base 60,000 sq ft)
   glazingType: string;
-  chillerCop: number;
-  coolingHours: number;
-  tInside: number;              // BMS setpoint, °C
-  tOutside: number;
-  deltaT: number;               // T_surface - T_inside applied to every hotspot, °C
-  electricityTariff: number;    // Rs/kWh
+  chillerCop: number;           // system COP (chiller + pumps + tower + AHU fans)
+  schedule: Schedule;           // cooling schedule (weather file)
+  tInside: number;              // indoor setpoint, °C (22-26)
+  electricityTariff: number;    // Rs/kWh, all-in marginal
   tariffEscalationRate: number; // per year
   discountRate: number;         // per year
-  accessOverhead: number;       // on material + labour
-  humidityDelta: number;        // g/kg, outdoor - indoor over cooling hours
+  accessOverhead: number;       // facade work, on material + labour (roof / entrance: 5%)
+  humidityScale: number;        // city humidity vs Mumbai
   solarScale: number;           // city irradiance vs Mumbai
   budgetInr: number | null;     // optional plan budget
 }
@@ -111,16 +119,14 @@ export interface BuildingParams {
 export const DEFAULT_BUILDING_PARAMS: BuildingParams = {
   facadeAreaSqFt: 60000,
   glazingType: 'Double Glazed (Untreated)',
-  chillerCop: 3.5,
-  coolingHours: 3000,
-  tInside: 23,
-  tOutside: 42,
-  deltaT: 19,
-  electricityTariff: 11.0,
+  chillerCop: 2.8,
+  schedule: 'office',
+  tInside: 24,
+  electricityTariff: 13.5,
   tariffEscalationRate: 0.05,
   discountRate: 0.08,
   accessOverhead: 0.25,
-  humidityDelta: 8.0,
+  humidityScale: 1.0,
   solarScale: 1.0,
   budgetInr: null
 };
@@ -129,24 +135,80 @@ export const DEFAULT_BUILDING_PARAMS: BuildingParams = {
 export const heatGainKw = (dU: number, area: number, dT: number) => (dU * area * dT) / 1000;
 export const latentHeatGainKw = (dU: number, area: number, dW: number) =>
   (dU * area * (AIR_LATENT_FACTOR / AIR_SENSIBLE_FACTOR) * Math.max(0, dW)) / 1000;
-export const solarIrradiance = (orientation: string, scale: number) =>
-  (SOLAR_IRRADIANCE_KWH_M2_YR[orientation] ?? SOLAR_IRRADIANCE_DEFAULT) * scale;
-export const solarFraction = (hours: number) => Math.min(1, hours / DAYLIGHT_HOURS);
-
-/** Annual heat (kWh thermal) a solar-control product keeps out. */
+/** Annual heat (kWh thermal) a solar-control product keeps out (I = kWh/m² in cooled hours). */
 export function solarHeatSavedKwh(
   mode: 'shgc' | 'absorptance' | undefined, improvement: number, area: number,
-  irradiance: number, hours: number, uRoof: number
+  irradiance: number, uRoof: number
 ): number {
   if (mode === undefined || improvement <= 0) return 0;
-  const base = area * irradiance * solarFraction(hours) * improvement;
+  const base = area * irradiance * improvement;
   return mode === 'shgc' ? base : (base * uRoof) / EXTERIOR_FILM_COEFF;
+}
+
+export const accessOverheadFor = (orientation: string, facadeOverhead: number) =>
+  LOW_ACCESS_ORIENTATIONS.includes(orientation) ? LOW_ACCESS_OVERHEAD : facadeOverhead;
+
+// ── Weather ──────────────────────────────────────────────────────────────────
+type WeatherSetpoint = { degreeHours: Record<string, number>; excessHumidityGh: number };
+type WeatherSchedule = { label: string; hours: number; solarKwhM2: Record<string, number>; setpoints: Record<string, WeatherSetpoint> };
+const WEATHER_SCHEDULES = (WEATHER as unknown as { schedules: Record<string, WeatherSchedule> }).schedules;
+export const WEATHER_SOURCE = (WEATHER as unknown as { source: { station: string; dataset: string; credit: string } }).source;
+export const SCHEDULE_LABELS: Record<Schedule, string> = {
+  office: WEATHER_SCHEDULES.office.label,
+  '24x7': WEATHER_SCHEDULES['24x7'].label,
+};
+
+function setpointValue(sched: WeatherSchedule, setpoint: number, get: (x: WeatherSetpoint) => number): number {
+  const sp = Math.min(SETPOINT_MAX, Math.max(SETPOINT_MIN, setpoint));
+  const lo = Math.floor(sp);
+  const hi = Math.min(SETPOINT_MAX, lo + 1);
+  const vLo = get(sched.setpoints[String(lo)]);
+  if (hi === lo) return vLo;
+  const vHi = get(sched.setpoints[String(hi)]);
+  return vLo + (vHi - vLo) * (sp - lo);
+}
+
+export function surfaceKey(defectType: string, orientation: string): string {
+  if (AIR_TEMPERATURE_CLASSES.includes(defectType)) return 'air';
+  if (orientation === 'Roof' || defectType === 'Uninsulated Roof') return 'Roof';
+  return FACADES.includes(orientation) ? orientation : 'air';
+}
+
+function surfaceSolar(sched: WeatherSchedule, orientation: string): number {
+  const sol = sched.solarKwhM2;
+  if (orientation in sol) return sol[orientation];
+  return FACADES.reduce((s, f) => s + sol[f], 0) / FACADES.length;
+}
+
+export interface DefectClimate { deltaT: number; coolingHours: number; humidityDelta: number; solarIrradiance: number }
+
+export function defectClimate(
+  defectType: string, orientation: string, schedule: Schedule, setpoint: number,
+  humidityScale: number, solarScale: number
+): DefectClimate {
+  const sched = WEATHER_SCHEDULES[schedule];
+  if (!sched) throw new Error(`Unknown schedule "${schedule}"`);
+  const hours = sched.hours;
+  const key = surfaceKey(defectType, orientation);
+  const dh = setpointValue(sched, setpoint, x => x.degreeHours[key]);
+  const gh = setpointValue(sched, setpoint, x => x.excessHumidityGh);
+  return {
+    deltaT: dh / hours,
+    coolingHours: hours,
+    humidityDelta: (gh / hours) * humidityScale,
+    solarIrradiance: surfaceSolar(sched, orientation) * solarScale,
+  };
 }
 
 export const annualKwh = (qKw: number, hours: number, cop: number) => (qKw * hours) / cop;
 export const co2Tonnes = (kwh: number) => (kwh * GRID_EMISSION_FACTOR) / 1000;
 export const paybackMonths = (capex: number, savings: number) =>
   savings > 0 ? (capex / savings) * 12 : Infinity;
+/** [low, high] payback months if savings are ± SAVINGS_UNCERTAINTY. */
+export const paybackBand = (capex: number, savings: number): [number, number] => [
+  paybackMonths(capex, savings * (1 + SAVINGS_UNCERTAINTY)),
+  paybackMonths(capex, savings * (1 - SAVINGS_UNCERTAINTY)),
+];
 
 /** NPV = -capex + Σ_{t=1..years} savings × (1+esc)^(t-1) / (1+disc)^t */
 export function npv(capex: number, savings: number, years: number, esc: number, disc: number): number {
@@ -217,7 +279,7 @@ export interface DefectInput {
   tariff: number;
   orientation: string;
   humidityDelta: number;
-  solarScale: number;
+  solarIrradiance: number;   // kWh/m² on the surface in cooled hours
 }
 
 export interface ProductEvaluation {
@@ -233,6 +295,7 @@ export interface ProductEvaluation {
   kwhSaved: number;
   inrSaved: number;
   capex: number;
+  accessOverhead: number;
   paybackMonths: number;   // Infinity if nothing is saved
   npv5: number;
   npvLife: number;
@@ -242,6 +305,11 @@ export interface ProductEvaluation {
 }
 
 export interface Anomaly extends AnomalyInput {
+  // climate from the weather file (deltaT from AnomalyInput stays the drone scan-time ΔT)
+  effectiveDeltaT: number;   // degree-hours / hours for this surface, °C
+  coolingHours: number;      // hours in the schedule
+  humidityDelta: number;     // mean excess humidity, g/kg
+  solarIrradiance: number;   // kWh/m² on the surface in cooled hours
   // C2: the leak
   deltaU: number;
   heatGainKw: number;        // sensible + latent
@@ -258,6 +326,9 @@ export interface Anomaly extends AnomalyInput {
   priority: Priority;
   planRank: number;
   inPlan: boolean;
+  inPackage: boolean;
+  paybackLow: number;        // savings +20%
+  paybackHigh: number;       // savings -20%
   // convenience copies of the chosen product's numbers
   retrofitProductName: string;
   retrofitBrand: string;
@@ -282,10 +353,14 @@ export interface PlanRow {
   kwhSaved: number;
   co2SavedT: number;
   paybackMonths: number;
+  paybackLow: number;
+  paybackHigh: number;
   priority: Priority;
+  priorityRange: Priority[];  // priorities across the ± band
   severity: Severity;
   notEconomic: boolean;
   inPlan: boolean;
+  inPackage: boolean;
   cumulativeCapex: number | null;
   cumulativeSavings: number | null;
 }
@@ -299,13 +374,18 @@ export interface EngineResults {
   totalHeatGainKw: number;     // all hotspots
   totalAnnualWasteKwh: number; // all hotspots, before retrofit
   totalAnnualWasteInr: number;
-  // plan totals (funded defects only)
+  // headline: recommended package (funded defects with payback <= PACKAGE_MAX_MONTHS)
+  packageCount: number;
   totalRetrofitCostInr: number;
   totalAnnualSavingsInr: number;
   totalAnnualKwhSaved: number;
   simplePaybackMonths: number; // Infinity if nothing is saved
+  paybackLowMonths: number;
+  paybackHighMonths: number;
   fiveYearNpvInr: number;
   totalCarbonReductionTons: number;
+  // every funded defect
+  allTotals: { count: number; capex: number; savings: number; paybackMonths: number; fiveYearNpvInr: number; co2T: number };
   fiveYearCashFlow: {
     year: number;
     cashflow: number;      // nominal, escalated
@@ -327,13 +407,13 @@ export function evaluateProduct(
   const latentSaved = LATENT_CLASSES.includes(d.defectType)
     ? latentHeatGainKw(duSaved, d.areaM2, d.humidityDelta) : 0;
   const solarSaved = solarHeatSavedKwh(
-    SOLAR_MODE_BY_CLASS[d.defectType], p.shgcImprovement, d.areaM2,
-    solarIrradiance(d.orientation, d.solarScale), d.coolingHours, uPost
+    SOLAR_MODE_BY_CLASS[d.defectType], p.shgcImprovement, d.areaM2, d.solarIrradiance, uPost
   );
   const kwhSaved = annualKwh(qSaved + latentSaved, d.coolingHours, d.cop) + solarSaved / d.cop;
   const inrSaved = kwhSaved * d.tariff;
   const costPerM2 = productCostPerM2(p);
-  const capex = costPerM2 * d.areaM2 * (1 + accessOverhead);
+  const overhead = accessOverheadFor(d.orientation, accessOverhead);
+  const capex = costPerM2 * d.areaM2 * (1 + overhead);
   const npvLife = npv(capex, inrSaved, p.expectedLifeYears, esc, disc);
   return {
     productId: p.id,
@@ -348,6 +428,7 @@ export function evaluateProduct(
     kwhSaved,
     inrSaved,
     capex,
+    accessOverhead: overhead,
     paybackMonths: paybackMonths(capex, inrSaved),
     npv5: npv(capex, inrSaved, NPV_SHORT_YEARS, esc, disc),
     npvLife,
@@ -405,6 +486,7 @@ export function buildingPlan(anoms: Anomaly[], budget: number | null): PlanRow[]
       cumCapex += a.chosen.capex;
       cumSavings += a.chosen.inrSaved;
     }
+    const [low, high] = paybackBand(a.chosen.capex, a.chosen.inrSaved);
     return {
       rank: i + 1,
       id: a.id,
@@ -417,10 +499,14 @@ export function buildingPlan(anoms: Anomaly[], budget: number | null): PlanRow[]
       kwhSaved: a.chosen.kwhSaved,
       co2SavedT: a.chosen.co2SavedT,
       paybackMonths: a.chosen.paybackMonths,
+      paybackLow: low,
+      paybackHigh: high,
       priority: a.priority,
+      priorityRange: [...new Set([priorityFromPayback(low), priorityFromPayback(high)])].sort(),
       severity: a.severity,
       notEconomic: a.notEconomic,
       inPlan,
+      inPackage: inPlan && a.chosen.paybackMonths <= PACKAGE_MAX_MONTHS,
       cumulativeCapex: inPlan ? cumCapex : null,
       cumulativeSavings: inPlan ? cumSavings : null,
     };
@@ -434,19 +520,23 @@ export function calculateEngine(params: BuildingParams): EngineResults {
   const disc = params.discountRate;
 
   const anomalies: Anomaly[] = ANOMALY_INPUTS.map(input => {
+    const clim = defectClimate(
+      input.category, input.facadeOrientation, params.schedule, params.tInside,
+      params.humidityScale, params.solarScale
+    );
     const d: DefectInput = {
       id: input.id,
       defectType: input.category,
       areaM2: input.areaM2 * scaleFactor,
       uSpecified: input.specifiedU,
       uMeasured: input.degradedU,
-      deltaT: params.deltaT,
-      coolingHours: params.coolingHours,
+      deltaT: clim.deltaT,
+      coolingHours: clim.coolingHours,
       cop: params.chillerCop,
       tariff: params.electricityTariff,
       orientation: input.facadeOrientation,
-      humidityDelta: params.humidityDelta,
-      solarScale: params.solarScale,
+      humidityDelta: clim.humidityDelta,
+      solarIrradiance: clim.solarIrradiance,
     };
     // C2
     const deltaU = d.uMeasured - d.uSpecified;
@@ -460,7 +550,10 @@ export function calculateEngine(params: BuildingParams): EngineResults {
     return {
       ...input,
       areaM2: d.areaM2,
-      deltaT: d.deltaT,
+      effectiveDeltaT: d.deltaT,
+      coolingHours: d.coolingHours,
+      humidityDelta: d.humidityDelta,
+      solarIrradiance: d.solarIrradiance,
       deltaU,
       heatGainKw: q,
       sensibleKw: sensible,
@@ -475,6 +568,9 @@ export function calculateEngine(params: BuildingParams): EngineResults {
       priority: priorityFromPayback(chosen.paybackMonths),
       planRank: 0,
       inPlan: true,
+      inPackage: false,
+      paybackLow: paybackBand(chosen.capex, chosen.inrSaved)[0],
+      paybackHigh: paybackBand(chosen.capex, chosen.inrSaved)[1],
       retrofitProductName: chosen.productName,
       retrofitBrand: chosen.brand,
       retrofitCostInr: chosen.capex,
@@ -492,13 +588,18 @@ export function calculateEngine(params: BuildingParams): EngineResults {
     const a = anomalies.find(x => x.id === row.id)!;
     a.planRank = row.rank;
     a.inPlan = row.inPlan;
+    a.inPackage = row.inPackage;
   }
 
   const funded = plan.filter(r => r.inPlan);
-  const capex = funded.reduce((s, r) => s + r.capex, 0);
-  const savings = funded.reduce((s, r) => s + r.inrSaved, 0);
+  const pkg = plan.filter(r => r.inPackage);
+  const capex = pkg.reduce((s, r) => s + r.capex, 0);
+  const savings = pkg.reduce((s, r) => s + r.inrSaved, 0);
+  const allCapex = funded.reduce((s, r) => s + r.capex, 0);
+  const allSavings = funded.reduce((s, r) => s + r.inrSaved, 0);
+  const [pbLow, pbHigh] = paybackBand(capex, savings);
 
-  // 5-year cash flow on the funded plan (tariff escalates, NPV discounts)
+  // 5-year cash flow on the recommended package (tariff escalates, NPV discounts)
   const fiveYearCashFlow: EngineResults['fiveYearCashFlow'] = [
     { year: 0, cashflow: -capex, cumulative: -capex, discounted: -capex, tariff: params.electricityTariff },
   ];
@@ -531,12 +632,23 @@ export function calculateEngine(params: BuildingParams): EngineResults {
     totalHeatGainKw: anomalies.reduce((s, a) => s + a.heatGainKw, 0),
     totalAnnualWasteKwh: anomalies.reduce((s, a) => s + a.annualWasteKwh, 0),
     totalAnnualWasteInr: anomalies.reduce((s, a) => s + a.annualWasteInr, 0),
+    packageCount: pkg.length,
     totalRetrofitCostInr: capex,
     totalAnnualSavingsInr: savings,
-    totalAnnualKwhSaved: funded.reduce((s, r) => s + r.kwhSaved, 0),
+    totalAnnualKwhSaved: pkg.reduce((s, r) => s + r.kwhSaved, 0),
     simplePaybackMonths: paybackMonths(capex, savings),
+    paybackLowMonths: pbLow,
+    paybackHighMonths: pbHigh,
     fiveYearNpvInr: npv(capex, savings, NPV_SHORT_YEARS, esc, disc),
-    totalCarbonReductionTons: funded.reduce((s, r) => s + r.co2SavedT, 0),
+    totalCarbonReductionTons: pkg.reduce((s, r) => s + r.co2SavedT, 0),
+    allTotals: {
+      count: funded.length,
+      capex: allCapex,
+      savings: allSavings,
+      paybackMonths: paybackMonths(allCapex, allSavings),
+      fiveYearNpvInr: npv(allCapex, allSavings, NPV_SHORT_YEARS, esc, disc),
+      co2T: funded.reduce((s, r) => s + r.co2SavedT, 0),
+    },
     fiveYearCashFlow,
     fiveYearNetSavingsInr: cumulative,
     breakevenMonths,
@@ -578,13 +690,13 @@ import pandas as pd
 building_specs = {
     "facade_area_sqft": ${params.facadeAreaSqFt},
     "chiller_cop": ${params.chillerCop},
-    "cooling_hours_annual": ${params.coolingHours},
+    "schedule": "${params.schedule}",
     "t_inside_setpoint_c": ${params.tInside},
-    "delta_t_c": ${params.deltaT},
+    "weather": ${JSON.stringify(WEATHER_SOURCE.station + ' ' + WEATHER_SOURCE.dataset)},
     "tariff_inr_per_kwh": ${params.electricityTariff},
     "tariff_escalation_rate": ${params.tariffEscalationRate},
     "discount_rate": ${params.discountRate},
-    "access_overhead": ${params.accessOverhead},
+    "facade_access_overhead": ${params.accessOverhead},
     "grid_emission_factor_kg_per_kwh": ${GRID_EMISSION_FACTOR}
 }
 
@@ -598,7 +710,8 @@ ${anomalies.map(a => `    {
         "u_spec": ${a.specifiedU},
         "u_measured": ${a.degradedU},
         "delta_u": ${r2(a.deltaU)},
-        "delta_t": ${a.deltaT},
+        "effective_delta_t": ${r2(a.effectiveDeltaT)},
+        "cooling_hours": ${a.coolingHours},
         "heat_gain_kw": ${r2(a.heatGainKw)},
         "severity": "${a.severity}",
         "retrofit_product": ${JSON.stringify(a.retrofitProductName)},
@@ -606,7 +719,8 @@ ${anomalies.map(a => `    {
         "annual_savings_inr": ${Math.round(a.annualSavingsInr)},
         "payback_months": ${isFinite(a.simplePaybackMonths) ? r2(a.simplePaybackMonths) : 'float("inf")'},
         "priority": "${a.priority}",
-        "plan_rank": ${a.planRank}
+        "plan_rank": ${a.planRank},
+        "in_package": ${a.inPackage ? 'True' : 'False'}
     }`).join(',\n')}
 ]
 
@@ -614,9 +728,11 @@ df = pd.DataFrame(anomalies_data).sort_values("plan_rank")
 print("--- JOULESCAN RETROFIT PLAN ---")
 print(df[["plan_rank", "id", "category", "heat_gain_kw", "retrofit_cost_inr", "annual_savings_inr", "payback_months", "priority"]])
 
-total_capex = df["retrofit_cost_inr"].sum()
-total_savings_y1 = df["annual_savings_inr"].sum()
-print(f"\\nTotal Retrofit Cost: ₹{total_capex:,.0f}")
+pkg = df[df["in_package"]]
+total_capex = pkg["retrofit_cost_inr"].sum()
+total_savings_y1 = pkg["annual_savings_inr"].sum()
+print(f"\\nRecommended package: {len(pkg)} of {len(df)} defects (payback <= ${PACKAGE_MAX_MONTHS} months)")
+print(f"Total Retrofit Cost: ₹{total_capex:,.0f}")
 print(f"Annual Energy Savings: ₹{total_savings_y1:,.0f}")
 print(f"Simple Payback Period: {total_capex / total_savings_y1 * 12:.1f} months")
 `;
@@ -628,16 +744,16 @@ print(f"Simple Payback Period: {total_capex / total_savings_y1 * 12:.1f} months"
 export function generateOctaveScript(params: BuildingParams, anomalies: Anomaly[]): string {
   const areas = anomalies.map(a => r2(a.areaM2)).join('; ');
   const deltaUs = anomalies.map(a => r2(a.deltaU)).join('; ');
-  const deltaUsaved = anomalies.map(a => r2(a.degradedU - a.chosen.uPost)).join('; ');
+  const deltaTs = anomalies.map(a => r2(a.effectiveDeltaT)).join('; ');
+  const kwhSaved = anomalies.map(a => Math.round(a.chosen.kwhSaved)).join('; ');
   const capex = anomalies.map(a => Math.round(a.retrofitCostInr)).join('; ');
+  const inPkg = anomalies.map(a => (a.inPackage ? 1 : 0)).join('; ');
 
   return `% JouleScan Layer 2 Retrofit Intelligence Engine
 % Exported dashboard state. Numbers follow joulescan_physics.py (rule-based).
 clear; clc;
 
-COP_chiller = ${params.chillerCop};
-cooling_hours = ${params.coolingHours};
-delta_T = ${params.deltaT};
+% Schedule: ${params.schedule}, setpoint ${params.tInside} C, weather ${WEATHER_SOURCE.station} ${WEATHER_SOURCE.dataset}
 tariff_base = ${params.electricityTariff};
 escalation_rate = ${params.tariffEscalationRate};
 discount_rate = ${params.discountRate};
@@ -645,19 +761,20 @@ discount_rate = ${params.discountRate};
 % Hotspot vectors [${anomalies.map(a => a.id).join(', ')}]
 A = [${areas}];              % m^2
 delta_U = [${deltaUs}];      % W/m^2K, measured - specified
-delta_U_saved = [${deltaUsaved}]; % W/m^2K, measured - post-retrofit (chosen product)
+delta_T = [${deltaTs}];      % C, effective (degree-hours / hours, weather file)
+kWh_saved = [${kwhSaved}];   % kWh/yr, chosen product (conduction + humid air + sun)
 Capex = [${capex}];          % INR, chosen product incl. access overhead
+In_package = logical([${inPkg}]); % payback <= ${PACKAGE_MAX_MONTHS} months
 
-Q_kw = (delta_U .* A .* delta_T) ./ 1000;
-Q_saved_kw = (delta_U_saved .* A .* delta_T) ./ 1000;
-Annual_kWh_saved = (Q_saved_kw ./ COP_chiller) * cooling_hours;
+Q_sensible_kw = (delta_U .* A .* delta_T) ./ 1000;
 
 Years = 1:5;
-Savings = sum(Annual_kWh_saved) * tariff_base * (1 + escalation_rate).^(Years - 1);
-Total_Capex = sum(Capex);
+Savings = sum(kWh_saved(In_package)) * tariff_base * (1 + escalation_rate).^(Years - 1);
+Total_Capex = sum(Capex(In_package));
 NPV5 = -Total_Capex + sum(Savings ./ (1 + discount_rate).^Years);
 
-fprintf('Total envelope heat gain: %.2f kW\\n', sum(Q_kw));
+fprintf('Sensible envelope heat gain (all hotspots): %.2f kW\\n', sum(Q_sensible_kw));
+fprintf('Recommended package: %d of %d defects\\n', sum(In_package), numel(In_package));
 fprintf('Total Retrofit Capex: INR %.2f Lakhs\\n', Total_Capex / 1e5);
 fprintf('Year 1 Savings: INR %.2f Lakhs\\n', Savings(1) / 1e5);
 fprintf('Simple Payback: %.1f Months\\n', (Total_Capex / Savings(1)) * 12);

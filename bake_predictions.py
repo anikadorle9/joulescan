@@ -36,8 +36,9 @@ from joulescan_inference import (  # noqa: E402
 
 OUTPUT_PATH = os.path.join(jp.REPO_DIR, "joulescan-dashboard", "public", "ai_predictions.json")
 
-DELTA_T_RANGE = list(range(5, 26, 2))                                  # 11 values
-TARIFF_RANGE = [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]    # 9 values
+SETPOINT_RANGE = [22.0, 23.0, 24.0, 25.0, 26.0]                        # 5 values
+SCHEDULE_RANGE = list(jp.SCHEDULES)                                    # 2 values
+TARIFF_RANGE = [10.0, 11.0, 12.0, 13.0, 13.5, 14.0, 15.0, 16.0]        # 8 values
 AREA_RANGE = [50, 100, 180, 250, 350, 500]                             # 6 values
 
 
@@ -63,11 +64,15 @@ def ml_row(h, building, delta_t=None, area=None, tariff=None):
     Feature row for the ML surrogate. Temperatures follow the training-data
     assumption: T_surface = T_inside + dT and T_ambient = T_surface - 1.2 x dU.
     """
-    dt = float(building["deltaT"] if delta_t is None else delta_t)
     du = float(h["degradedU"]) - float(h["specifiedU"])
     t_in = float(building["tInside"])
-    t_surf = t_in + dt
+    t_surf = t_in + float(h["deltaT"])     # drone scan-time dT from anomalies.ts
     orient = h["facadeOrientation"]
+    clim = jp.defect_climate(
+        h["category"], orient, building.get("schedule", jp.DEFAULT_SCHEDULE), t_in,
+        float(building.get("humidityScale", 1.0)), float(building.get("solarScale", 1.0)),
+    )
+    dt = clim.delta_t if delta_t is None else float(delta_t)
     return {
         "Anomaly_Type": h["category"],
         "Orientation": orient,
@@ -80,10 +85,10 @@ def ml_row(h, building, delta_t=None, area=None, tariff=None):
         "U_specified_W_m2K": float(h["specifiedU"]),
         "U_measured_W_m2K": float(h["degradedU"]),
         "Chiller_COP": float(building["chillerCop"]),
-        "Annual_Cooling_Hrs": float(building["coolingHours"]),
+        "Annual_Cooling_Hrs": clim.cooling_hours,
         "Grid_Tariff_INR_kWh": float(building["electricityTariff"] if tariff is None else tariff),
-        "Humidity_Delta_g_kg": float(building.get("humidityDelta", jp.DEFAULT_HUMIDITY_DELTA)),
-        "Solar_Irradiance_kWh_m2_yr": jp.solar_irradiance(orient, float(building.get("solarScale", 1.0))),
+        "Humidity_Delta_g_kg": clim.humidity_delta,
+        "Solar_Irradiance_kWh_m2_yr": clim.solar_irradiance,
     }
 
 
@@ -194,7 +199,20 @@ def main():
     # ── 2. Building plan (C6) ────────────────────────────────────────────────
     plan = jp.building_plan(decisions, escalation=esc, discount=disc)
     t = plan["totals"]
+    a_all = plan["all_totals"]
     portfolio = {
+        "scope": f"recommended package: {t['defects']} of {len(plan['rows'])} fixes with payback <= {jp.PACKAGE_MAX_MONTHS:.0f} months",
+        "packageDefects": t["defects"],
+        "paybackLowMonths": _num(t["payback_low"], 1),
+        "paybackHighMonths": _num(t["payback_high"], 1),
+        "allDefects": {
+            "count": a_all["defects"],
+            "capexInr": _num(a_all["capex"], 0),
+            "annualSavingsInr": _num(a_all["annual_savings"], 0),
+            "simplePaybackMonths": _num(a_all["payback_months"], 1),
+            "npv5YrInr": _num(a_all["npv_5"], 0),
+            "co2eReductionTPerYear": _num(a_all["co2_t"], 2),
+        },
         "totalRetrofitCapexInr": _num(t["capex"], 0),
         "annualSavingsInr": _num(t["annual_savings"], 0),
         "annualKwhSaved": _num(t["annual_kwh_saved"], 0),
@@ -212,32 +230,41 @@ def main():
             "capexInr": _num(r["capex"], 0),
             "annualSavingsInr": _num(r["inr_saved"], 0),
             "paybackMonths": _num(r["payback_months"], 1),
+            "paybackLowMonths": _num(r["payback_low"], 1),
+            "paybackHighMonths": _num(r["payback_high"], 1),
             "priority": r["priority"],
+            "priorityRange": r["priority_range"],
             "severity": r["severity"],
             "notEconomic": r["not_economic"],
+            "inPackage": r["in_package"],
             "cumulativeCapexInr": _num(r["cumulative_capex"], 0),
             "cumulativeSavingsInr": _num(r["cumulative_savings"], 0),
         }
         for r in plan["rows"]
     ]
-    print("\n[+] Building plan totals:")
+    print(f"\n[+] Recommended package ({t['defects']} of {len(plan['rows'])} fixes):")
     print(f"    Capex          : Rs {portfolio['totalRetrofitCapexInr']:,.0f}")
     print(f"    Annual savings : Rs {portfolio['annualSavingsInr']:,.0f}")
-    print(f"    Payback        : {portfolio['simplePaybackMonths']} months")
+    print(f"    Payback        : {portfolio['simplePaybackMonths']} months ({portfolio['paybackLowMonths']}-{portfolio['paybackHighMonths']} at +/-20% savings)")
     print(f"    5-year NPV     : Rs {portfolio['npv5YrInr']:,.0f}  ({esc:.0%} escalation, {disc:.0%} discount)")
     print(f"    CO2 avoided    : {portfolio['co2eReductionTPerYear']} t/yr")
+    ad = portfolio["allDefects"]
+    print(f"    All {ad['count']} fixes   : Rs {ad['capexInr']:,.0f}, Rs {ad['annualSavingsInr']:,.0f}/yr, {ad['simplePaybackMonths']} months")
 
     # ── 3. Sensitivity grid for the North window hotspot ─────────────────────
     base = next(h for h in hotspots if h["id"] == "ANOM-01")
     grid_inputs, grid_rows = [], []
-    for dt in DELTA_T_RANGE:
+    for sched in SCHEDULE_RANGE:
+      for sp in SETPOINT_RANGE:
         for tariff in TARIFF_RANGE:
             for area in AREA_RANGE:
-                b = {**building, "deltaT": dt, "electricityTariff": tariff}
+                b = {**building, "schedule": sched, "tInside": sp, "electricityTariff": tariff}
                 d = jp.hotspot_to_defect({**base, "areaM2": area}, b)
                 dec = jp.choose_product(d, catalog, overhead, esc, disc)
                 grid_rows.append({
-                    "deltaT": dt,
+                    "schedule": sched,
+                    "setpoint": sp,
+                    "effectiveDeltaT": _num(d.delta_t, 2),
                     "tariff": tariff,
                     "area": area,
                     "heatGainKw": _num(dec.quantification.heat_gain_kw, 3),
@@ -249,7 +276,7 @@ def main():
                     "severity": dec.quantification.severity,
                     "retrofitProduct": dec.chosen.product_name,
                 })
-                grid_inputs.append(ml_row(base, building, delta_t=dt, area=area, tariff=tariff))
+                grid_inputs.append(ml_row(base, b, area=area, tariff=tariff))
     for row, m in zip(grid_rows, ml_predict(predictor, grid_inputs)):
         row["mlPriority"] = m["priority"]
     print(f"[+] Sensitivity grid: {len(grid_rows)} points")
@@ -277,10 +304,13 @@ def main():
             "priorityRule": "P1 < 12, P2 12-24, P3 > 24 months (chosen product payback)",
             "severityRule": "High >= 6 kW, Medium 2.5-6 kW, Low < 2.5 kW (heat gain incl. latent)",
             "latentLoad": "Window Seal, Air Infiltration: dU x A x (3.01/1.23) x dW / 1000 kW",
-            "solarGain": "Glass: A x I x f x dSHGC; cool roof: A x I x f x d_alpha x U / 17; f = min(1, hours/4380)",
-            "solarIrradianceKwhM2Yr": jp.SOLAR_IRRADIANCE_KWH_M2_YR,
-            "climates": {k: {"humidityDelta": v[0], "solarScale": v[1]} for k, v in jp.CLIMATES.items()},
+            "solarGain": "Glass: A x I x dSHGC; cool roof: A x I x d_alpha x U / 17; I over cooled hours (weather file)",
+            "weather": jp.load_weather()["source"],
+            "packageMaxMonths": jp.PACKAGE_MAX_MONTHS,
+            "savingsUncertainty": jp.SAVINGS_UNCERTAINTY,
+            "climates": {k: {"humidityScale": v[0], "solarScale": v[1]} for k, v in jp.CLIMATES.items()},
         },
+        "assumptions_table": jp.ASSUMPTIONS,
         "building": building,
         "portfolio": portfolio,
         "retrofit_plan": retrofit_plan,

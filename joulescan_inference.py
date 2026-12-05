@@ -345,9 +345,12 @@ class JouleScanPredictor:
         Accepts snake_case / PascalCase keys. Anomaly_Type is required and must
         be one of the 7 defect classes. U_measured may be omitted: it is then
         estimated from the drone temperatures (see SURFACE_EXCESS_PER_DU).
-        Delta_T_C defaults to T_surface - T_inside.
-        Climate: give City (a key of joulescan_physics.CLIMATES) and/or
-        Humidity_Delta_g_kg and Solar_Scale; the default is Mumbai.
+        Drone inputs (T_inside, T_ambient, T_surface) describe the scan.
+        The energy climate comes from the weather file: Schedule ('office' or
+        '24x7'; default from Annual_Cooling_Hrs, >= 6,000 h means 24x7),
+        setpoint T_inside_BMS_C, and City (a key of
+        joulescan_physics.CLIMATES, default Mumbai). Delta_T_C, cooling hours,
+        humidity and solar are then the weather-file values for the surface.
         """
         cleaned = {k.strip().replace(" ", "_").lower(): v for k, v in raw_input.items()}
 
@@ -369,8 +372,6 @@ class JouleScanPredictor:
         t_inside = float(get(["T_inside_BMS_C", "t_inside", "t_bms"], 23.0))
         t_ambient = float(get(["T_ambient_C", "t_ambient", "t_amb"], 32.0))
         t_surface = float(get(["T_surface_Drone_C", "t_surface", "t_drone"], 36.0))
-        dt_raw = get(["Delta_T_C", "delta_t", "dt"])
-        delta_t = float(dt_raw) if dt_raw is not None else round(t_surface - t_inside, 2)
         u_spec = float(get(["U_specified_W_m2K", "u_specified", "u_spec"], 2.0))
         u_meas_raw = get(["U_measured_W_m2K", "u_measured", "u_meas", "u_degraded", "degradedU"])
         if u_meas_raw is not None:
@@ -383,10 +384,14 @@ class JouleScanPredictor:
         city = str(get(["City", "climate"], "Mumbai"))
         if city not in jp.CLIMATES:
             raise ValueError(f"Unknown city {city!r}. Valid cities: {', '.join(jp.CLIMATES)}")
-        hum_default, scale_default = jp.CLIMATES[city]
-        humidity_delta = float(get(["Humidity_Delta_g_kg", "humidity_delta"], hum_default))
-        solar_scale = float(get(["Solar_Scale", "solar_scale"], scale_default))
+        hum_scale, solar_scale = jp.CLIMATES[city]
         orientation = str(get(["Orientation", "facade_orientation", "facing"], "North"))
+        hours_raw = get(["Annual_Cooling_Hrs", "cooling_hrs", "hours"])
+        schedule = str(get(["Schedule", "schedule"],
+                           "24x7" if hours_raw is not None and float(hours_raw) >= 6000 else jp.DEFAULT_SCHEDULE))
+        if schedule not in jp.SCHEDULES:
+            raise ValueError(f"Unknown schedule {schedule!r}. Valid: {', '.join(jp.SCHEDULES)}")
+        clim = jp.defect_climate(anomaly_type, orientation, schedule, t_inside, hum_scale, solar_scale)
 
         return {
             "Anomaly_Type": anomaly_type,
@@ -395,17 +400,17 @@ class JouleScanPredictor:
             "T_inside_BMS_C": t_inside,
             "T_ambient_C": t_ambient,
             "T_surface_Drone_C": t_surface,
-            "Delta_T_C": delta_t,
+            "Delta_T_C": clim.delta_t,
             "Defect_Area_m2": float(get(["Defect_Area_m2", "area_m2", "area"], 100.0)),
             "U_specified_W_m2K": u_spec,
             "U_measured_W_m2K": u_meas,
-            "Chiller_COP": float(get(["Chiller_COP", "cop"], 3.5)),
-            "Annual_Cooling_Hrs": float(get(["Annual_Cooling_Hrs", "cooling_hrs", "hours"], 3000.0)),
-            "Grid_Tariff_INR_kWh": float(get(["Grid_Tariff_INR_kWh", "tariff"], 11.0)),
-            "Humidity_Delta_g_kg": humidity_delta,
-            "Solar_Irradiance_kWh_m2_yr": jp.solar_irradiance(orientation, solar_scale),
+            "Chiller_COP": float(get(["Chiller_COP", "cop"], 2.8)),
+            "Annual_Cooling_Hrs": clim.cooling_hours,
+            "Grid_Tariff_INR_kWh": float(get(["Grid_Tariff_INR_kWh", "tariff"], 13.5)),
+            "Humidity_Delta_g_kg": clim.humidity_delta,
+            "Solar_Irradiance_kWh_m2_yr": clim.solar_irradiance,
             "_city": city,
-            "_solar_scale": solar_scale,
+            "_schedule": schedule,
             "_u_measured_source": u_meas_source,
             "_id": str(get(["id", "Anomaly_ID"], "")),
         }
@@ -425,7 +430,7 @@ class JouleScanPredictor:
             orientation=row["Orientation"],
             floor=row["Floor_Level"],
             humidity_delta=row["Humidity_Delta_g_kg"],
-            solar_scale=row["_solar_scale"],
+            solar_irradiance=row["Solar_Irradiance_kWh_m2_yr"],
         )
 
     def _ml_estimates(self, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -459,6 +464,9 @@ class JouleScanPredictor:
                 "U_measured_W_m2K": _round(row["U_measured_W_m2K"], 3),
                 "U_measured_source": row["_u_measured_source"],
                 "City": row["_city"],
+                "Schedule": row["_schedule"],
+                "Effective_Delta_T_C": _round(row["Delta_T_C"], 2),
+                "Cooling_Hours": row["Annual_Cooling_Hrs"],
                 "Humidity_Delta_g_kg": row["Humidity_Delta_g_kg"],
                 "Solar_Irradiance_kWh_m2_yr": _round(row["Solar_Irradiance_kWh_m2_yr"], 0),
             },
@@ -485,7 +493,7 @@ class JouleScanPredictor:
                 "Brand": c.brand,
                 "Category": c.category,
                 "Installed_Cost_INR_m2": _round(c.cost_per_m2, 0),
-                "Access_Overhead": self.access_overhead,
+                "Access_Overhead": c.access_overhead,
                 "Total_Estimated_Retrofit_Cost_INR": _round(c.capex, 0),
                 "Post_Retrofit_U_W_m2K": _round(c.u_post, 3),
                 "Expected_Lifespan_Years": c.life_years,
@@ -554,19 +562,19 @@ HANDOVER_SCENARIOS = [
             "Anomaly_Type": "Air Infiltration",
             "Orientation": "Entrance",
             "Floor_Level": 0,
-            "T_inside_BMS_C": 21.5,
+            "T_inside_BMS_C": 23.0,
             "T_ambient_C": 31.0,
             "T_surface_Drone_C": 34.0,
             "Defect_Area_m2": 35.0,
             "U_specified_W_m2K": 1.5,
             "U_measured_W_m2K": 4.0,
-            "Chiller_COP": 3.0,
-            "Annual_Cooling_Hrs": 8760,
-            "Grid_Tariff_INR_kWh": 11.0,
+            "Chiller_COP": 2.8,
+            "Schedule": "24x7",
+            "Grid_Tariff_INR_kWh": 13.5,
         },
     },
     {
-        "Scenario_Name": "Scenario 2: North window seal (worked example C8, IT office)",
+        "Scenario_Name": "Scenario 2: North window seal (IT office, Mumbai weather)",
         "Input": {
             "Anomaly_Type": "Window Seal",
             "Orientation": "North",
@@ -574,13 +582,12 @@ HANDOVER_SCENARIOS = [
             "T_inside_BMS_C": 23.0,
             "T_ambient_C": 40.0,
             "T_surface_Drone_C": 42.0,
-            "Delta_T_C": 19.0,
             "Defect_Area_m2": 180.0,
             "U_specified_W_m2K": 2.8,
             "U_measured_W_m2K": 4.5,
-            "Chiller_COP": 3.5,
-            "Annual_Cooling_Hrs": 3000,
-            "Grid_Tariff_INR_kWh": 11.0,
+            "Chiller_COP": 2.8,
+            "Schedule": "office",
+            "Grid_Tariff_INR_kWh": 13.5,
         },
     },
     {
@@ -589,14 +596,14 @@ HANDOVER_SCENARIOS = [
             "Anomaly_Type": "Insulation Gap",
             "Orientation": "West",
             "Floor_Level": 3,
-            "T_inside_BMS_C": 23.5,
+            "T_inside_BMS_C": 24.0,
             "T_ambient_C": 32.0,
             "T_surface_Drone_C": 33.4,
             "Defect_Area_m2": 150.0,
             "U_specified_W_m2K": 0.6,
-            "Chiller_COP": 3.6,
-            "Annual_Cooling_Hrs": 2900,
-            "Grid_Tariff_INR_kWh": 10.2,
+            "Chiller_COP": 2.8,
+            "Schedule": "office",
+            "Grid_Tariff_INR_kWh": 13.5,
             "City": "Bengaluru",
         },
     },
@@ -606,15 +613,15 @@ HANDOVER_SCENARIOS = [
             "Anomaly_Type": "Glazing Degradation",
             "Orientation": "West",
             "Floor_Level": 6,
-            "T_inside_BMS_C": 22.5,
+            "T_inside_BMS_C": 23.0,
             "T_ambient_C": 31.0,
             "T_surface_Drone_C": 32.5,
             "Defect_Area_m2": 260.0,
             "U_specified_W_m2K": 2.4,
             "U_measured_W_m2K": 3.3,
-            "Chiller_COP": 3.4,
-            "Annual_Cooling_Hrs": 6000,
-            "Grid_Tariff_INR_kWh": 11.5,
+            "Chiller_COP": 2.8,
+            "Schedule": "24x7",
+            "Grid_Tariff_INR_kWh": 13.5,
             "City": "Chennai",
         },
     },
@@ -648,7 +655,7 @@ def run_handover_test(predictor: JouleScanPredictor) -> None:
     print(f"\n  Building plan for the {len(HANDOVER_SCENARIOS)} scenarios:")
     for row in batch["building_plan"]["rows"]:
         print(f"    #{row['rank']} {row['defect_type']:<18} {row['product'][:36]:<36} {row['payback_months']:.1f} mo  cum capex Rs {row['cumulative_capex']:,.0f}")
-    print(f"    Totals: capex Rs {t['capex']:,.0f}, Rs {t['annual_savings']:,.0f}/yr, payback {t['payback_months']:.1f} mo, NPV5 Rs {t['npv_5']:,.0f}")
+    print(f"    Recommended package: capex Rs {t['capex']:,.0f}, Rs {t['annual_savings']:,.0f}/yr, payback {t['payback_months']:.1f} mo, NPV5 Rs {t['npv_5']:,.0f}")
     print("=" * 84 + "\n")
 
 

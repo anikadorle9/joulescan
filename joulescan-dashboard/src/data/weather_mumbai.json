@@ -1,0 +1,178 @@
+{
+  "source": {
+    "file": "IND_MH_Mumbai-Shivaji.Intl.AP.430030_TMYx.2011-2025.epw",
+    "station": "Mumbai-Shivaji.Intl.AP (WMO 430030)",
+    "dataset": "SRC-TMYx",
+    "lat": 19.089,
+    "lon": 72.868,
+    "elevation_m": 11.3,
+    "comments": [
+      "NCEI ISD/ERA5 - #years=[15] Period of Record=2011-2025; Jan=2023; Feb=2015; Mar=2017; Apr=2016; May=2023; Jun=2017; Jul=2025; Aug=2017; Sep=2024; Oct=2012; Nov=2013; Dec=2012",
+      "Downloaded from Climate.Onebuilding.org -- Ground temps represent undisturbed earth temperatures - calculated from this weather data."
+    ],
+    "url": "https://climate.onebuilding.org (WMO Region 2 - Asia / India / Maharashtra)",
+    "credit": "Climate.OneBuilding.Org TMYx, derived from NOAA NCEI ISD and ECMWF ERA5"
+  },
+  "method": {
+    "alphaOpaque": 0.7,
+    "hOut": 17.0,
+    "roofLongwaveK": 3.9,
+    "groundReflectance": 0.2,
+    "indoorRh": 0.5,
+    "degreeHours": "net sum of (T - T_set) over schedule hours, floored at 0",
+    "excessHumidity": "sum of max(0, W_out - W_in) over schedule hours, g/kg.h",
+    "script": "build_weather_summary.py"
+  },
+  "schedules": {
+    "office": {
+      "label": "Office, Monday-Friday 09:00-19:00",
+      "hours": 2600,
+      "meanOutdoorC": 30.28,
+      "meanHumidityRatio": 17.65,
+      "solarKwhM2": {
+        "North": 324.6,
+        "East": 523.5,
+        "South": 719.7,
+        "West": 665.2,
+        "Roof": 1255.2
+      },
+      "setpoints": {
+        "22": {
+          "degreeHours": {
+            "air": 21520.0,
+            "North": 34886.6,
+            "East": 43074.4,
+            "South": 51156.4,
+            "West": 48908.5,
+            "Roof": 63063.1
+          },
+          "excessHumidityGh": 24554.2,
+          "indoorHumidityRatio": 8.205
+        },
+        "23": {
+          "degreeHours": {
+            "air": 18920.0,
+            "North": 32286.6,
+            "East": 40474.4,
+            "South": 48556.4,
+            "West": 46308.5,
+            "Roof": 60463.1
+          },
+          "excessHumidityGh": 23205.0,
+          "indoorHumidityRatio": 8.727
+        },
+        "24": {
+          "degreeHours": {
+            "air": 16320.0,
+            "North": 29686.6,
+            "East": 37874.4,
+            "South": 45956.4,
+            "West": 43708.5,
+            "Roof": 57863.1
+          },
+          "excessHumidityGh": 21786.8,
+          "indoorHumidityRatio": 9.277
+        },
+        "25": {
+          "degreeHours": {
+            "air": 13720.0,
+            "North": 27086.6,
+            "East": 35274.4,
+            "South": 43356.4,
+            "West": 41108.5,
+            "Roof": 55263.1
+          },
+          "excessHumidityGh": 20296.7,
+          "indoorHumidityRatio": 9.858
+        },
+        "26": {
+          "degreeHours": {
+            "air": 11120.0,
+            "North": 24486.6,
+            "East": 32674.4,
+            "South": 40756.4,
+            "West": 38508.5,
+            "Roof": 52663.1
+          },
+          "excessHumidityGh": 18742.6,
+          "indoorHumidityRatio": 10.472
+        }
+      }
+    },
+    "24x7": {
+      "label": "24 x 7 (hospital, hotel, data centre)",
+      "hours": 8760,
+      "meanOutdoorC": 28.04,
+      "meanHumidityRatio": 17.34,
+      "solarKwhM2": {
+        "North": 507.0,
+        "East": 971.8,
+        "South": 1102.4,
+        "West": 970.2,
+        "Roof": 1880.9
+      },
+      "setpoints": {
+        "22": {
+          "degreeHours": {
+            "air": 52873.1,
+            "North": 73749.7,
+            "East": 92887.7,
+            "South": 98267.2,
+            "West": 92823.4,
+            "Roof": 96158.4
+          },
+          "excessHumidityGh": 80019.3,
+          "indoorHumidityRatio": 8.205
+        },
+        "23": {
+          "degreeHours": {
+            "air": 44113.1,
+            "North": 64989.7,
+            "East": 84127.7,
+            "South": 89507.2,
+            "West": 84063.4,
+            "Roof": 87398.4
+          },
+          "excessHumidityGh": 75492.5,
+          "indoorHumidityRatio": 8.727
+        },
+        "24": {
+          "degreeHours": {
+            "air": 35353.1,
+            "North": 56229.7,
+            "East": 75367.7,
+            "South": 80747.2,
+            "West": 75303.4,
+            "Roof": 78638.4
+          },
+          "excessHumidityGh": 70739.3,
+          "indoorHumidityRatio": 9.277
+        },
+        "25": {
+          "degreeHours": {
+            "air": 26593.1,
+            "North": 47469.7,
+            "East": 66607.7,
+            "South": 71987.2,
+            "West": 66543.4,
+            "Roof": 69878.4
+          },
+          "excessHumidityGh": 65756.5,
+          "indoorHumidityRatio": 9.858
+        },
+        "26": {
+          "degreeHours": {
+            "air": 17833.1,
+            "North": 38709.7,
+            "East": 57847.7,
+            "South": 63227.2,
+            "West": 57783.4,
+            "Roof": 61118.4
+          },
+          "excessHumidityGh": 60560.9,
+          "indoorHumidityRatio": 10.472
+        }
+      }
+    }
+  }
+}

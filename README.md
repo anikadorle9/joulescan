@@ -47,35 +47,47 @@ Python never re-types dashboard data: `joulescan_physics.py` parses the hotspots
 
 ## 1. Physics chain
 
-```
-dT  = T_surface_drone - T_inside_BMS                 (deg C)
-dU  = U_measured - U_specified                       (W/m2K)
-Q   = dU x Area x dT / 1000                          (kW of extra heat)
-kWh = Q x cooling_hours / COP                        (electricity per year)
-Rs  = kWh x tariff
-CO2 = kWh x 0.72 / 1000                              (t/yr, CEA grid factor)
-```
-
-Two more loads matter in Indian buildings and are included:
+The drone measures the defect (U-value and area). A typical-year weather file sets the energy.
 
 ```
-Latent load of air leaks (Window Seal, Air Infiltration only):
-  Q_latent = dU x Area x (3.01 / 1.23) x dW / 1000       (kW)
-  dW = outdoor - indoor humidity ratio over cooling hours (g/kg; Mumbai 8, Bengaluru 3)
-  3.01 and 1.23 are the ASHRAE latent and sensible air-load factors per L/s, so a leak
-  with sensible conductance dU x A carries dU x A / 1.23 L/s of outdoor air.
+Weather: Mumbai Santacruz (WMO 430030) TMYx 2011-2025, summarised by build_weather_summary.py
+         into joulescan-dashboard/src/data/weather_mumbai.json for each schedule
+         (office Mon-Fri 09-19 = 2,600 h; 24x7 = 8,760 h) and setpoint (22-26 C, 50% RH)
 
-Solar gain kept out by a product (kWh thermal / yr):
-  glass (Glazing Degradation):     A x I x f x dSHGC
-  cool roof (Uninsulated Roof):    A x I x f x d_alpha x U_post / 17   (sol-air, h_o = 17 W/m2K)
-  I = annual irradiance on the surface (Mumbai: N 450, E/W 950, S 1050, roof 1950 kWh/m2/yr) x city scale
-  f = min(1, cooling_hours / 4380)   (only sun that falls in cooled hours costs money)
-  dSHGC / d_alpha = the product's `shgcImprovement` in retrofits.ts
+dT_eff = degree-hours / schedule hours                (C)
+         glass and air leaks: outdoor air temperature
+         walls: sol-air temperature of the orientation; roofs: horizontal sol-air
+         sol-air = T_o + 0.7 x I / 17  (- 3.9 K on roofs)   [ASHRAE Fundamentals Ch. 18]
+dU     = U_measured - U_specified                     (W/m2K)
+Q      = dU x Area x dT_eff / 1000                    (kW, average over cooled hours)
+Q_lat  = dU x Area x (3.01 / 1.23) x dW / 1000        (kW, Window Seal and Air Infiltration only)
+         dW = mean of max(0, W_out - W_in) over cooled hours (g/kg, weather file)
+kWh    = (Q + Q_lat) x hours / system COP
+Solar kept out by a product (kWh thermal / yr), I = irradiance on the surface over cooled hours:
+         glass:     A x I x dSHGC
+         cool roof: A x I x d_alpha x U_post / 17
+Rs     = kWh x tariff
+CO2    = kWh x 0.72 / 1000                            (t/yr, CEA grid factor)
 ```
+
+Mumbai office hours (setpoint 24 C) from the weather file:
+
+| Surface | Effective dT (C) | Sun in office hours (kWh/m2) |
+|---|---|---|
+| Glass and air leaks (air) | 6.3 | - |
+| North wall | 11.4 | 325 |
+| East wall | 14.6 | 524 |
+| South wall | 17.7 | 720 |
+| West wall | 16.8 | 665 |
+| Roof | 22.3 | 1255 |
+
+Excess humidity over office hours: 8.4 g/kg. Cross-checked locally against the ISHRAE 2014 Mumbai (Andheri) file: effective dT, humidity and sun agree within about 10-20% (the TMYx year is slightly warmer and more humid). The ISHRAE file is licensed for single-machine use only, so neither it nor anything derived from it is in this repo.
+
+To regenerate the weather summary, download `IND_MH_Mumbai-Shivaji.Intl.AP.430030_TMYx.2011-2025.zip` from climate.onebuilding.org (WMO Region 2 - Asia / India / Maharashtra), unzip it and run `python build_weather_summary.py path/to/file.epw`. The raw EPW is not committed.
 
 Severity uses the leak's heat gain including the latent part. Solar savings belong to the product, not the defect, so a film can save more than the conduction "waste" of the glass it covers.
 
-City presets (humidity difference, sun vs Mumbai): Mumbai 8.0 / 1.00, Chennai 8.5 / 1.05, Kolkata 8.0 / 0.95, Delhi NCR 5.0 / 0.97, Ahmedabad 4.5 / 1.05, Pune 4.5 / 1.00, Hyderabad 4.0 / 1.05, Bengaluru 3.0 / 1.00. These are approximations to calibrate against city weather (TMY) data.
+Other cities (Chennai, Kolkata, Delhi NCR, Ahmedabad, Pune, Hyderabad, Bengaluru) scale Mumbai's humidity and solar and are **approximate** until their own TMYx summaries are added.
 
 ## 2. Retrofit decision rules
 
@@ -87,14 +99,16 @@ Implemented in `joulescan_physics.py` and mirrored line for line in `engine.ts`.
    U_post     = max(0.9 x U_specified, U_measured - achievable_U_reduction)
    Q_saved    = (U_measured - U_post) x Area x dT / 1000     (+ latent part for air leaks)
    Rs_saved   = (Q_saved x hours + solar_kWh_thermal) / COP x tariff
-   capex      = cost_per_m2 x Area x (1 + access_overhead)
+   capex      = cost_per_m2 x Area x (1 + access_overhead)     (25% facade, 5% roof and ground-level entrance)
    payback_mo = capex / Rs_saved x 12
    NPV_5      = -capex + sum_{t=1..5}    Rs_saved x (1+esc)^(t-1) / (1+disc)^t
    NPV_life   = same sum over the product's service life
    ```
 3. **Choose the product** with the shortest payback among those with `NPV_life > 0` (tie-break: higher `NPV_life`). If none is economic, the shortest-payback product is returned with `not_economic = true`. All alternatives are returned ranked.
 4. **Priority** comes from the chosen product's payback: P1 < 12 months, P2 12-24, P3 > 24. Priority answers "how worthwhile is fixing this now".
-5. **Building plan**: defects are sorted by payback (tie-break: higher Rs saved), with cumulative capex and savings. Totals: capex, annual savings, portfolio payback, 5-year NPV (escalating, discounted) and CO2. With a budget, defects are funded in ranked order and funding stops at the first one that no longer fits.
+5. **Building plan**: defects are sorted by payback (tie-break: higher Rs saved), with cumulative capex and savings. With a budget, defects are funded in ranked order and funding stops at the first one that no longer fits.
+6. **Recommended package**: the funded fixes whose payback is at most 36 months. Its totals (capex, annual savings, payback, 5-year NPV, CO2) are the headline numbers; the totals for every fix are shown next to them. This follows energy-audit practice: recommend the measures that pay back.
+7. **Uncertainty**: every payback is shown with the range for savings +/- 20% (weather-year variation, drone U-value error, real operating hours). Where the range crosses a priority threshold, the plan shows both priorities (e.g. P1-P2).
 
 ### Catalog unit conversions
 
@@ -111,7 +125,7 @@ Prices quoted per m2 are used as is. Others are converted to Rs per m2 of defect
 
 | # | Decision | Value |
 |---|---|---|
-| 1 | Retrofit cost basis | Unit rates from `retrofits.ts` converted to Rs/m2 x area, plus 25% access/installation overhead (editable on the dashboard) |
+| 1 | Retrofit cost basis | Unit rates from `retrofits.ts` converted to Rs/m2 x area, plus access overhead: 25% for facade work (editable), 5% for roof and ground-level entrance |
 | 2 | Tariff escalation | 5% per year |
 | 3 | Discount rate | 8% |
 | 4 | Seasonal factors | Removed |
@@ -121,21 +135,51 @@ Prices quoted per m2 are used as is. Others are converted to Rs per m2 of defect
 | 8 | Severity | Heat gain: High >= 6 kW, Medium 2.5-6, Low < 2.5 |
 | 9 | NPV | 5-year and lifetime (product life) |
 
-## 4. What the ML is and is not
+## 4. Assumptions and sources
+
+Generated from `ASSUMPTIONS` in `joulescan_physics.py` (also shown on the dashboard under "Assumptions & Sources").
+
+| Item | Value | Source |
+|---|---|---|
+| Weather | Mumbai Santacruz (WMO 430030) TMYx 2011-2025 | climate.onebuilding.org, from NOAA NCEI ISD + ECMWF ERA5; cross-checked against ISHRAE 2014 Mumbai (not redistributed) |
+| Schedules | Office Mon-Fri 09:00-19:00 (2,600 h); 24x7 (8,760 h) | Typical Indian office hours; hospitals, hotels and data centres run continuously |
+| Indoor condition | Setpoint 22-26 C (default 24), 50% RH | ECBC 2017 / ASHRAE 55 comfort range |
+| Conduction | Q = dU x A x degree-hours / hours | Steady-state conduction; degree-hours from the weather file |
+| Sol-air temperature | T_o + 0.7 x I / 17 (- 3.9 K on roofs) | ASHRAE Fundamentals Ch. 18 (alpha/h_o for medium-colour surfaces, horizontal long-wave correction) |
+| Glass and air leaks | Outdoor air degree-hours | Glass solar gain is counted separately through SHGC |
+| Latent load of leaks | dU x A x (3.01/1.23) x dW | ASHRAE Fundamentals air-load factors (1.23 W per L/s.K sensible, 3.01 W per L/s.(g/kg) latent) |
+| Excess humidity | Mean max(0, W_out - W_in) over cooled hours | Weather file; W_in at setpoint and 50% RH |
+| Solar on surfaces | Isotropic sky, ground reflectance 0.2 | Weather file (DNI, DHI, GHI), standard transposition |
+| Glass film saving | A x I x dSHGC | dSHGC = product shgcImprovement (manufacturer data, retrofits.ts) |
+| Cool roof saving | A x I x d_alpha x U / 17 | Sol-air change; d_alpha = product shgcImprovement (SRI-rated coatings) |
+| Post-retrofit U | max(0.9 x U_spec, U_meas - product U reduction) | Product averageUValueDelta (retrofits.ts); cannot beat 90% of design U |
+| System COP | 2.8 (editable) | Chiller + chilled-water pumps + cooling tower + AHU fans; Indian commercial plants run about 0.9-1.3 kW/TR (ISHRAE / BEE audit benchmarks) |
+| Electricity tariff | Rs 13.5/kWh all-in marginal (editable) | ASSUMPTION, to verify against the MERC tariff order (energy + wheeling + FAC + electricity duty) for the target utility and category |
+| Tariff escalation | 5% per year | D0-2 |
+| Discount rate | 8% per year | D0-3 |
+| Grid emission factor | 0.72 kg CO2/kWh | CEA CO2 Baseline Database |
+| Access overhead | 25% facade, 5% roof and ground-level entrance | Contractor practice: facade work needs rope access or scaffold; roof and ground do not |
+| Catalog unit conversions | 2.3 m joint/m2, 12 m per cartridge, 4 m2 per door set, 3.3 m slab edge/m2 | Typical facade geometry (see constants) |
+| Recommended package | Fixes with payback <= 36 months | Energy-audit practice: recommend measures that pay back |
+| Uncertainty band | Savings +/- 20% | Weather-year variation (TMYx vs ISHRAE agree within ~10-20%), drone U-value error, real operating hours |
+| Other cities | Humidity and solar scaled from Mumbai | APPROXIMATE until each city's TMYx is summarised |
+
+## 5. What the ML is and is not
 
 - **Is:** surrogate models trained on synthetic data. A Random Forest classifier for priority, a Random Forest classifier for severity (both `class_weight="balanced"`) and a multi-output Gradient Boosting regressor for heat gain, kWh, Rs saved, payback, NPV and CO2. They exist so that, later, noisy real drone inputs can be screened quickly.
 - **Is not:** the source of truth. Payback, NPV, capex, the chosen product, priority and severity shown to users always come from the rules above, so the output cannot contradict itself. `predict()` returns ML outputs only under a separate `ml_estimates` key.
-- **Inputs (15):** Anomaly_Type, Orientation, Floor_Level, T_inside_BMS_C, T_ambient_C, T_surface_Drone_C, Delta_T_C, Defect_Area_m2, U_specified_W_m2K, U_measured_W_m2K, Chiller_COP, Annual_Cooling_Hrs, Grid_Tariff_INR_kWh, Humidity_Delta_g_kg, Solar_Irradiance_kWh_m2_yr. Callers can pass `City` instead of the last two. If `U_measured` is not given, it is estimated from the drone temperatures with the same assumption used to generate the data (`T_surface - T_ambient = 1.2 x dU`).
+- **Inputs (15):** Anomaly_Type, Orientation, Floor_Level, T_inside_BMS_C, T_ambient_C, T_surface_Drone_C, Delta_T_C, Defect_Area_m2, U_specified_W_m2K, U_measured_W_m2K, Chiller_COP, Annual_Cooling_Hrs, Grid_Tariff_INR_kWh, Humidity_Delta_g_kg, Solar_Irradiance_kWh_m2_yr. Delta_T_C, cooling hours, humidity and solar come from the weather file for the caller's `Schedule` (office / 24x7), setpoint and `City`; the drone temperatures describe the scan. If `U_measured` is not given, it is estimated from the drone temperatures with the same assumption used to generate the data (`T_surface - T_ambient = 1.2 x dU`).
 - **Evaluation:** 80/20 split stratified on priority, 5-fold CV. The report card prints accuracy **next to the majority-class baseline**, macro-F1, per-class precision/recall and CV macro-F1, so a model that always guesses the common class cannot look good.
 
-The synthetic data is balanced by defect class (286 rows each), not by priority. Priority labels follow the physics, and the data was not tuned to hit a payback target. With latent and solar loads included, window seals and air leaks pay back within two years in most offices (and within months in 24/7 buildings). Solar film and cool roofs pay back in about 2-4 years in offices and faster in hospitals, hotels and data centres. Wall insulation and thermal-bridge fixes are mostly long-payback in offices.
+The synthetic data is balanced by defect class (286 rows each), not by priority. Priority labels follow the physics, and the data was not tuned to hit a payback target. With weather-file climate, system COP and the all-in tariff, window seals and air leaks pay back within a year in most offices and within months in 24x7 buildings. Cool roofs and solar film pay back in about 2-3 years in offices and within 2 years in hospitals, hotels and data centres. Wall insulation is long-payback everywhere.
 
-## 5. How to run
+## 6. How to run
 
 ### Python
 
 ```bash
 pip install -r requirements.txt
+python build_weather_summary.py file.epw   # only to regenerate the weather summary (EPW not committed)
 python generate_training_data.py      # writes the training workbook, prints class and payback summary
 python joulescan_inference.py         # trains, prints the report card and a handover demo
 pytest                                # decision-rule tests incl. the worked example

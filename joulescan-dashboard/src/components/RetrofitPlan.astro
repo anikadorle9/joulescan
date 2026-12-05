@@ -13,7 +13,7 @@ import { planRowHtml, planTotalsHtml } from '../utils/render';
         <span class="badge-pill badge-accent">RANKED BY PAYBACK</span>
       </div>
       <p class="text-muted">
-        Each defect uses its lowest-payback product. Defects are funded in this order; with a budget, funding stops at the first fix that no longer fits.
+        Each defect uses its lowest-payback product. Fixes that pay back within 3 years form the recommended package; payback ranges show savings ±20%. With a budget, funding stops at the first fix that no longer fits.
       </p>
     </div>
     <div class="budget-box">
@@ -96,7 +96,7 @@ import { planRowHtml, planTotalsHtml } from '../utils/render';
     if (note) {
       note.textContent = r.budgetInr === null
         ? `All ${r.plan.length} defects included`
-        : `${r.inPlanCount} in plan, ${r.outOfPlanCount} out · ${formatInr(r.budgetInr - r.totalRetrofitCostInr)} of budget unused`;
+        : `${r.inPlanCount} in plan, ${r.outOfPlanCount} out · ${formatInr(r.budgetInr - r.allTotals.capex)} of budget unused`;
     }
   });
 </script>
