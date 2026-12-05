@@ -1,20 +1,24 @@
 ---
-// KpiCards.astro - Executive Metrics Cards (Mobbin Design System)
+// KpiCards.astro - Executive metrics. Every number comes from calculateEngine()
+// (utils/engine.ts, mirroring joulescan_physics.py); the server-rendered values
+// below are the same engine at the default building parameters.
+import { INITIAL_RESULTS as R, DEFAULT_BUILDING_PARAMS as P, lakhs, formatMonths } from '../utils/engine';
+const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
 ---
 <section class="kpi-grid">
   <!-- Card 1: Retrofit Capex -->
   <div class="card-mobbin kpi-card">
     <div class="kpi-header">
       <span class="kpi-label">TOTAL RETROFIT COST</span>
-      <span class="badge-pill badge-low">VETTED CONTRACTORS</span>
+      <span class="badge-pill badge-low" id="kpiOverheadBadge">INCL. {pct(P.accessOverhead)} ACCESS</span>
     </div>
     <div class="kpi-value-row">
       <span class="currency-symbol">₹</span>
-      <span id="kpiRetrofitCost" class="kpi-value text-mono">32.4</span>
+      <span id="kpiRetrofitCost" class="kpi-value text-mono">{lakhs(R.totalRetrofitCostInr)}</span>
       <span class="kpi-unit">Lakhs</span>
     </div>
     <div class="kpi-meta">
-      <span class="text-muted">8 Anomaly fixes across 60,000 sq ft façade</span>
+      <span class="text-muted" id="kpiPlanMeta">{R.inPlanCount} of {R.plan.length} fixes in plan · lowest-payback product per defect</span>
     </div>
   </div>
 
@@ -22,15 +26,15 @@
   <div class="card-mobbin kpi-card">
     <div class="kpi-header">
       <span class="kpi-label">ANNUAL ENERGY SAVINGS</span>
-      <span class="badge-pill badge-accent">MEASURED ROI</span>
+      <span class="badge-pill badge-accent">YEAR 1</span>
     </div>
     <div class="kpi-value-row">
       <span class="currency-symbol">₹</span>
-      <span id="kpiAnnualSavings" class="kpi-value text-mono">20.2</span>
+      <span id="kpiAnnualSavings" class="kpi-value text-mono">{lakhs(R.totalAnnualSavingsInr, 2)}</span>
       <span class="kpi-unit">Lakhs / yr</span>
     </div>
     <div class="kpi-meta">
-      <span id="kpiKwhSaved" class="text-muted">~2,21,000 kWh avoided cooling draw</span>
+      <span id="kpiKwhSaved" class="text-muted">~{Math.round(R.totalAnnualKwhSaved).toLocaleString('en-IN')} kWh/yr of chiller electricity avoided</span>
     </div>
   </div>
 
@@ -38,30 +42,30 @@
   <div class="card-mobbin kpi-card">
     <div class="kpi-header">
       <span class="kpi-label">SIMPLE PAYBACK PERIOD</span>
-      <span class="badge-pill badge-medium">GUARANTEED &lt;3 YRS</span>
+      <span class="badge-pill badge-medium">CAPEX ÷ YEAR-1 SAVINGS</span>
     </div>
     <div class="kpi-value-row">
-      <span id="kpiPaybackMonths" class="kpi-value text-mono">19.2</span>
+      <span id="kpiPaybackMonths" class="kpi-value text-mono">{formatMonths(R.simplePaybackMonths)}</span>
       <span class="kpi-unit">Months</span>
     </div>
     <div class="kpi-meta">
-      <span class="text-muted">Crossover at 1.6 years (sub-3 yr hurdle met)</span>
+      <span class="text-muted" id="kpiPaybackMeta">{(R.simplePaybackMonths / 12).toFixed(1)} years for the whole plan</span>
     </div>
   </div>
 
-  <!-- Card 4: 5-Year Net Savings -->
+  <!-- Card 4: 5-Year NPV -->
   <div class="card-featured-dark kpi-card">
     <div class="kpi-header">
-      <span class="kpi-label" style="color: #adadad;">5-YEAR NET SAVINGS (NPV)</span>
-      <span class="badge-pill" style="background: rgba(0, 102, 255, 0.25); color: #60a5fa;">11% TARIFF ESC.</span>
+      <span class="kpi-label" style="color: #adadad;">5-YEAR NPV</span>
+      <span class="badge-pill" id="kpiNpvBadge" style="background: rgba(0, 102, 255, 0.25); color: #60a5fa;">{pct(P.tariffEscalationRate)} ESC · {pct(P.discountRate)} DISC</span>
     </div>
     <div class="kpi-value-row">
       <span class="currency-symbol" style="color: #60a5fa;">₹</span>
-      <span id="kpiFiveYearSavings" class="kpi-value text-mono" style="color: #ffffff;">77.0</span>
-      <span class="kpi-unit" style="color: #adadad;">Lakhs Net</span>
+      <span id="kpiFiveYearSavings" class="kpi-value text-mono" style="color: #ffffff;">{lakhs(R.fiveYearNpvInr)}</span>
+      <span class="kpi-unit" style="color: #adadad;">Lakhs</span>
     </div>
     <div class="kpi-meta">
-      <span style="color: #adadad;">Cumulative returns after ₹32.4L Capex recovery</span>
+      <span style="color: #adadad;">Discounted savings over 5 years minus capex</span>
     </div>
   </div>
 </section>
@@ -70,18 +74,18 @@
 <div class="esg-compliance-strip">
   <div class="esg-item">
     <span class="esg-dot"></span>
-    <span class="esg-title">SEBI BRSR Core Scope 2 GHG Reduction:</span>
-    <strong id="kpiCo2Avoided" class="text-mono">216.5 Metric Tons CO₂e / yr</strong>
+    <span class="esg-title">SEBI BRSR Scope 2 reduction (plan):</span>
+    <strong id="kpiCo2Avoided" class="text-mono">{R.totalCarbonReductionTons.toFixed(1)} t CO₂e / yr</strong>
   </div>
   <div class="esg-item">
     <span class="esg-dot"></span>
-    <span class="esg-title">Peak Thermal Load Reduction:</span>
-    <strong id="kpiPeakKw" class="text-mono">37.8 kW thermal</strong>
+    <span class="esg-title">Envelope heat gain found:</span>
+    <strong id="kpiPeakKw" class="text-mono">{R.totalHeatGainKw.toFixed(1)} kW thermal</strong>
   </div>
   <div class="esg-item">
     <span class="esg-dot"></span>
-    <span class="esg-title">PUE Improvement:</span>
-    <strong class="text-mono">Δ -0.14 PUE (Data Center / High-AC)</strong>
+    <span class="esg-title">Grid factor:</span>
+    <strong class="text-mono">0.72 kg CO₂/kWh (CEA)</strong>
   </div>
 </div>
 
@@ -197,45 +201,24 @@
 </style>
 
 <script>
-  import { loadAIPredictions, scalePortfolio } from '../utils/aiLoader';
+  import { lakhs, formatMonths } from '../utils/engine';
+  import { onEngineUpdate } from '../utils/state';
 
-  const L = 100000; // 1 Lakh
+  const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
 
-  function updateCards(capex: number, savings: number, payback: number, npv5: number, co2e: number, peakKw: number) {
-    const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    set('kpiRetrofitCost',    (capex / L).toFixed(1));
-    set('kpiAnnualSavings',   (savings / L).toFixed(1));
-    set('kpiPaybackMonths',   payback.toFixed(1));
-    set('kpiFiveYearSavings', (npv5 / L).toFixed(1));
-    set('kpiCo2Avoided',      `${co2e.toFixed(1)} Metric Tons CO₂e / yr`);
-    set('kpiPeakKw',          `${peakKw.toFixed(1)} kW thermal`);
-  }
-
-  async function init() {
-    const ai = await loadAIPredictions();
-    if (!ai) return; // keep hardcoded fallback values
-
-    const p = ai.portfolio;
-    const peakKw = Object.values(ai.anomaly_predictions)
-      .reduce((sum, a) => sum + a.heatGainKw, 0);
-
-    updateCards(p.totalRetrofitCapexInr, p.annualSavingsInr,
-                p.simplePaybackMonths, p.npv5YrInr,
-                p.co2eReductionTPerYear, peakKw);
-
-    // Re-scale on building parameter changes
-    window.addEventListener('buildingParamChanged', (e: any) => {
-      const params = e.detail;
-      const scaled = scalePortfolio(ai.portfolio,
-        params.electricityTariff,
-        params.tariffEscalationRate,
-        params.facadeAreaSqFt);
-      updateCards(scaled.totalRetrofitCapexInr, scaled.annualSavingsInr,
-                  scaled.simplePaybackMonths, scaled.npv5YrInr,
-                  scaled.co2eReductionTPerYear,
-                  peakKw * (params.facadeAreaSqFt / 60000));
-    });
-  }
-
-  init();
+  onEngineUpdate(({ params, results: r }) => {
+    set('kpiRetrofitCost', lakhs(r.totalRetrofitCostInr));
+    set('kpiAnnualSavings', lakhs(r.totalAnnualSavingsInr, 2));
+    set('kpiKwhSaved', `~${Math.round(r.totalAnnualKwhSaved).toLocaleString('en-IN')} kWh/yr of chiller electricity avoided`);
+    set('kpiPaybackMonths', formatMonths(r.simplePaybackMonths));
+    set('kpiPaybackMeta', isFinite(r.simplePaybackMonths)
+      ? `${(r.simplePaybackMonths / 12).toFixed(1)} years for the whole plan` : 'No savings in plan');
+    set('kpiFiveYearSavings', lakhs(r.fiveYearNpvInr));
+    set('kpiNpvBadge', `${pct(params.tariffEscalationRate)} ESC · ${pct(params.discountRate)} DISC`);
+    set('kpiOverheadBadge', `INCL. ${pct(params.accessOverhead)} ACCESS`);
+    set('kpiPlanMeta', `${r.inPlanCount} of ${r.plan.length} fixes in plan · lowest-payback product per defect`);
+    set('kpiCo2Avoided', `${r.totalCarbonReductionTons.toFixed(1)} t CO₂e / yr`);
+    set('kpiPeakKw', `${r.totalHeatGainKw.toFixed(1)} kW thermal`);
+  });
 </script>

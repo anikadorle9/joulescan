@@ -26,3 +26,7 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Python tooling
+.pytest_cache/
+models/

@@ -1,13 +1,18 @@
 ---
-// RetrofitModal.astro - Anomaly Deep-Dive Inspection & Indian Retrofit Product Matcher
+// RetrofitModal.astro - Hotspot deep-dive: physics arithmetic, the chosen
+// product (shortest payback with lifetime NPV > 0) and every ranked alternative.
+// Values come from the shared engine state (utils/state.ts).
+import { INITIAL_ANOMALIES } from '../utils/engine';
+const a = INITIAL_ANOMALIES[0];
+const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 ---
 <div id="retrofitModal" class="modal-overlay">
   <div class="modal-content card-mobbin">
     <!-- Header -->
     <div class="modal-header">
       <div class="modal-title-lockup">
-        <span class="badge-pill badge-accent" id="modalCode">HOTSPOT-N79</span>
-        <h3 id="modalTitle">North Vision Window Perimeter Seal Breakdown</h3>
+        <span class="badge-pill badge-accent" id="modalCode">{a.code}</span>
+        <h3 id="modalTitle">{a.title}</h3>
       </div>
       <button id="closeRetrofitModal" class="btn-pill-soft" aria-label="Close modal">✕</button>
     </div>
@@ -20,7 +25,7 @@
         <div class="thermal-crop-box">
           <div class="crop-header">
             <span class="crop-label">FLIR Radiometric Thermal Crop</span>
-            <span class="text-mono crop-temp" id="modalPeakTemp">T_peak: 42.8°C</span>
+            <span class="text-mono crop-temp" id="modalPeakTemp">T_surface ≈ {23 + a.deltaT}°C</span>
           </div>
           <div class="crop-visual" id="modalCropVisual">
             <!-- Dynamic SVG simulated thermal heatmap spot -->
@@ -42,32 +47,32 @@
           <div class="formula-steps">
             <div class="step-row">
               <span class="step-label">1. Façade Defect Area (A):</span>
-              <strong class="text-mono" id="modalArea">180 m²</strong>
+              <strong class="text-mono" id="modalArea">{a.areaM2} m²</strong>
             </div>
             <div class="step-row">
               <span class="step-label">2. Specified Factory U-value:</span>
-              <span class="text-mono" id="modalUspec">2.8 W/m²·K</span>
+              <span class="text-mono" id="modalUspec">{a.specifiedU} W/m²·K</span>
             </div>
             <div class="step-row">
               <span class="step-label">3. Measured Degraded U-value:</span>
-              <span class="text-mono" style="color: #ef4444;" id="modalUdeg">4.5 W/m²·K</span>
+              <span class="text-mono" style="color: #ef4444;" id="modalUdeg">{a.degradedU} W/m²·K</span>
             </div>
             <div class="step-row">
               <span class="step-label">4. Thermal Degradation Delta (ΔU):</span>
-              <strong class="text-mono" id="modalDeltaU">1.7 W/m²·K</strong>
+              <strong class="text-mono" id="modalDeltaU">{a.deltaU.toFixed(2)} W/m²·K</strong>
             </div>
             <div class="step-row">
               <span class="step-label">5. Temperature Difference (ΔT):</span>
-              <span class="text-mono" id="modalDeltaT">19.0 °C</span>
+              <span class="text-mono" id="modalDeltaT">{a.deltaT} °C</span>
             </div>
             <div class="step-divider"></div>
             <div class="step-row highlight-step">
               <span class="step-label">Excess Sensible Heat Gain (Q):</span>
-              <strong class="text-mono" style="color: #0066ff; font-size: 16px;" id="modalHeatGain">5.814 kW</strong>
+              <strong class="text-mono" style="color: #0066ff; font-size: 16px;" id="modalHeatGain">{a.heatGainKw.toFixed(3)} kW</strong>
             </div>
             <div class="step-row">
               <span class="step-label">Annual Rupee Energy Waste:</span>
-              <strong class="text-mono" id="modalAnnualLoss">₹3,98,640 / yr</strong>
+              <strong class="text-mono" id="modalAnnualLoss">{inr(a.annualWasteInr)} / yr</strong>
             </div>
           </div>
         </div>
@@ -77,50 +82,65 @@
       <div class="retrofit-matched-container card-mobbin">
         <div class="retrofit-match-header">
           <div class="match-badge-group">
-            <span class="badge-pill badge-accent">RANKED #1 BY ROI</span>
+            <span class="badge-pill badge-accent" id="modalRankBadge">SHORTEST PAYBACK</span>
+            <span class="badge-pill" id="modalPriority">{a.priority}</span>
+            <span class="badge-pill" id="modalSeverity">Severity: {a.severity}</span>
             <span class="badge-pill badge-low" id="modalRetrofitCategory">Sealants & Gaskets</span>
           </div>
-          <span class="text-muted" style="font-size: 12px;">Matched from 38-Product Indian Database</span>
+          <span class="text-muted" style="font-size: 12px;" id="modalCompared">Compared {a.alternatives.length} products for this defect class (38-product catalog)</span>
         </div>
 
         <div class="product-info-row">
           <div>
-            <h4 id="modalProdName" style="font-size: 16px; margin-bottom: 4px;">
-              DOWSIL™ 795 Structural Glazing Silicone Sealant
-            </h4>
-            <span class="text-muted" id="modalProdBrand" style="font-size: 13px;">
-              Dow Chemical / DuPont India Pvt Ltd
-            </span>
+            <h4 id="modalProdName" style="font-size: 16px; margin-bottom: 4px;">{a.chosen.productName}</h4>
+            <span class="text-muted" id="modalProdBrand" style="font-size: 13px;">{a.chosen.brand}</span>
           </div>
           <div class="cost-lockup">
-            <span class="cost-label">Turnkey Installed Capex</span>
-            <strong class="text-mono" style="font-size: 20px; color: var(--color-ink);" id="modalRetrofitCost">
-              ₹4,20,000
-            </strong>
+            <span class="cost-label">Installed Capex (incl. access overhead)</span>
+            <strong class="text-mono" style="font-size: 20px; color: var(--color-ink);" id="modalRetrofitCost">{inr(a.chosen.capex)}</strong>
           </div>
         </div>
 
-        <p class="retrofit-desc" id="modalProdDesc">
-          Neutral-cure silicone structural sealant providing unyielding adhesion to glass and aluminum, completely arresting perimeter cavity convection.
-        </p>
+        <p class="retrofit-desc" id="modalProdDesc">{a.description}</p>
 
         <!-- ROI & Delivery Specs -->
         <div class="product-specs-grid">
           <div class="spec-card">
             <span class="spec-name">Simple Payback</span>
-            <strong class="text-mono" id="modalPayback">12.6 Months</strong>
+            <strong class="text-mono" id="modalPayback">{a.chosen.paybackMonths.toFixed(1)} Months</strong>
           </div>
           <div class="spec-card">
-            <span class="spec-name">Expected Service Life</span>
-            <strong class="text-mono" id="modalLife">20 Years</strong>
+            <span class="spec-name">Saved / yr</span>
+            <strong class="text-mono" id="modalSaved">{inr(a.chosen.inrSaved)}</strong>
           </div>
           <div class="spec-card">
-            <span class="spec-name">Annual Energy Saved</span>
-            <strong class="text-mono" id="modalKwhSaved">36,240 kWh/yr</strong>
+            <span class="spec-name">NPV 5-yr / life</span>
+            <strong class="text-mono" id="modalNpv">{inr(a.chosen.npv5)} / {inr(a.chosen.npvLife)}</strong>
+          </div>
+          <div class="spec-card">
+            <span class="spec-name">Service Life</span>
+            <strong class="text-mono" id="modalLife">{a.chosen.lifeYears} Years</strong>
+          </div>
+          <div class="spec-card">
+            <span class="spec-name">Energy Saved</span>
+            <strong class="text-mono" id="modalKwhSaved">{Math.round(a.chosen.kwhSaved).toLocaleString('en-IN')} kWh/yr</strong>
           </div>
           <div class="spec-card">
             <span class="spec-name">Scope 2 CO₂ Reduction</span>
-            <strong class="text-mono" id="modalCo2">29.7 MT CO₂e/yr</strong>
+            <strong class="text-mono" id="modalCo2">{a.chosen.co2SavedT.toFixed(2)} t CO₂e/yr</strong>
+          </div>
+        </div>
+
+        <!-- Ranked alternatives (C4) -->
+        <div class="alternatives-box">
+          <div class="alt-title"><strong>All products evaluated</strong> <span class="text-muted">ranked by payback · grey = lifetime NPV ≤ 0</span></div>
+          <div class="alt-table-wrap">
+            <table class="mobbin-table alt-table">
+              <thead>
+                <tr><th>#</th><th>Product</th><th>Capex</th><th>Saved / yr</th><th>Payback</th><th>NPV 5-yr</th><th>NPV life</th></tr>
+              </thead>
+              <tbody id="modalAltTbody"></tbody>
+            </table>
           </div>
         </div>
 
@@ -133,7 +153,7 @@
             <strong>JouleScan Vetted Contractor Delivery Network:</strong>
           </div>
           <p style="font-size: 12.5px; color: var(--color-text-muted);">
-            Includes rope-access technicians, DGCA compliance, perimeter sealant strip-out, Dow Corning priming, re-gasketing, and <strong>mandatory JouleScan post-retrofit thermal re-scan verification</strong>. Zero operational disruption to 24/7 IT tenants.
+            Capex = (material + labour per m² of defect) × area × (1 + access overhead). Followed by a <strong>JouleScan post-retrofit thermal re-scan</strong> to verify the U-value improvement.
           </p>
         </div>
       </div>
@@ -150,6 +170,12 @@
 </div>
 
 <style>
+  .alternatives-box { margin: 16px 0; }
+  .alt-title { font-size: 13px; margin-bottom: 8px; }
+  .alt-table-wrap { max-height: 220px; overflow: auto; }
+  .alt-table { font-size: 12px; }
+  .product-specs-grid { grid-template-columns: repeat(3, 1fr) !important; }
+
   .modal-header {
     display: flex;
     justify-content: space-between;
@@ -367,74 +393,77 @@
 </style>
 
 <script>
-  import { INITIAL_ANOMALIES, type Anomaly } from '../data/anomalies';
-  import { RETROFIT_DATABASE } from '../data/retrofits';
+  import { formatMonths, type Anomaly } from '../utils/engine';
+  import { findAnomaly, onEngineUpdate, getState } from '../utils/state';
+  import { esc } from '../utils/render';
 
   const modal = document.getElementById('retrofitModal');
-  const closeBtn = document.getElementById('closeRetrofitModal');
-  const closeModalBtn = document.getElementById('closeModalBtn');
+  let openId: string | null = null;
+  const inr = (v: number) => (isFinite(v) ? `₹${Math.round(v).toLocaleString('en-IN')}` : '—');
+  const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
 
-  function openModalWithData(anom: Anomaly) {
-    if (!modal) return;
+  function fill(anom: Anomaly) {
+    const c = anom.chosen;
+    const tInside = getState().params.tInside;
+    set('modalCode', anom.code);
+    set('modalTitle', anom.title);
+    set('modalPeakTemp', `T_surface ≈ ${(tInside + anom.deltaT).toFixed(1)}°C`);
+    set('modalGps', `${anom.gps.lat.toFixed(4)}°N, ${anom.gps.lng.toFixed(4)}°E (Elev: ${anom.gps.elevationM}m)`);
+    set('modalOrientation', `${anom.facadeOrientation} Façade (${anom.floorLevel})`);
+    set('modalArea', `${anom.areaM2.toFixed(1)} m²`);
+    set('modalUspec', `${anom.specifiedU} W/m²·K`);
+    set('modalUdeg', `${anom.degradedU} W/m²·K`);
+    set('modalDeltaU', `${anom.deltaU.toFixed(2)} W/m²·K`);
+    set('modalDeltaT', `${anom.deltaT}°C`);
+    set('modalHeatGain', `${anom.heatGainKw.toFixed(3)} kW (${Math.round(anom.heatGainKw * 1000).toLocaleString('en-IN')} W)`);
+    set('modalAnnualLoss', `${inr(anom.annualWasteInr)} / yr (${Math.round(anom.annualWasteKwh).toLocaleString('en-IN')} kWh)`);
+    set('modalRankBadge', anom.notEconomic ? 'NOT ECONOMIC · SHORTEST PAYBACK SHOWN' : 'SHORTEST PAYBACK');
+    set('modalPriority', anom.priority);
+    set('modalSeverity', `Severity: ${anom.severity}`);
+    set('modalCompared', `Compared ${anom.alternatives.length} products for this defect class (38-product catalog)`);
+    set('modalRetrofitCategory', c.category);
+    set('modalProdName', c.productName);
+    set('modalProdBrand', c.brand);
+    set('modalRetrofitCost', inr(c.capex));
+    set('modalProdDesc', anom.description);
+    set('modalPayback', `${formatMonths(c.paybackMonths)} Months`);
+    set('modalSaved', inr(c.inrSaved));
+    set('modalNpv', `${inr(c.npv5)} / ${inr(c.npvLife)}`);
+    set('modalLife', `${c.lifeYears} Years`);
+    set('modalKwhSaved', `${Math.round(c.kwhSaved).toLocaleString('en-IN')} kWh/yr`);
+    set('modalCo2', `${c.co2SavedT.toFixed(2)} t CO₂e/yr`);
+    const tbody = document.getElementById('modalAltTbody');
+    if (tbody) {
+      tbody.innerHTML = anom.alternatives.map((e, i) => `
+        <tr style="${e.economic ? '' : 'opacity:0.5;'}${e.productId === c.productId ? 'font-weight:600;background:#f0f7ff;' : ''}">
+          <td>${i + 1}</td>
+          <td title="${esc(e.brand)}">${esc(e.productName)}</td>
+          <td class="text-mono">${inr(e.capex)}</td>
+          <td class="text-mono">${inr(e.inrSaved)}</td>
+          <td class="text-mono">${formatMonths(e.paybackMonths)} mo</td>
+          <td class="text-mono">${inr(e.npv5)}</td>
+          <td class="text-mono">${inr(e.npvLife)}</td>
+        </tr>`).join('');
+    }
+  }
 
-    // Look up product specs
-    const product = RETROFIT_DATABASE.find(p => p.applicableAnomalyCategory === anom.category) || RETROFIT_DATABASE[0];
-
-    const code = document.getElementById('modalCode');
-    const title = document.getElementById('modalTitle');
-    const gps = document.getElementById('modalGps');
-    const orientation = document.getElementById('modalOrientation');
-    const area = document.getElementById('modalArea');
-    const uSpec = document.getElementById('modalUspec');
-    const uDeg = document.getElementById('modalUdeg');
-    const deltaU = document.getElementById('modalDeltaU');
-    const deltaT = document.getElementById('modalDeltaT');
-    const heatGain = document.getElementById('modalHeatGain');
-    const annualLoss = document.getElementById('modalAnnualLoss');
-    const prodCat = document.getElementById('modalRetrofitCategory');
-    const prodName = document.getElementById('modalProdName');
-    const prodBrand = document.getElementById('modalProdBrand');
-    const prodCost = document.getElementById('modalRetrofitCost');
-    const prodDesc = document.getElementById('modalProdDesc');
-    const payback = document.getElementById('modalPayback');
-    const kwh = document.getElementById('modalKwhSaved');
-    const co2 = document.getElementById('modalCo2');
-
-    if (code) code.textContent = anom.code;
-    if (title) title.textContent = anom.title;
-    if (gps) gps.textContent = `${anom.gps.lat.toFixed(4)}°N, ${anom.gps.lng.toFixed(4)}°E (Elev: ${anom.gps.elevationM}m)`;
-    if (orientation) orientation.textContent = `${anom.facadeOrientation} Façade (${anom.floorLevel})`;
-    if (area) area.textContent = `${anom.areaM2} m²`;
-    if (uSpec) uSpec.textContent = `${anom.specifiedU} W/m²·K`;
-    if (uDeg) uDeg.textContent = `${anom.degradedU} W/m²·K`;
-    if (deltaU) deltaU.textContent = `${anom.deltaU} W/m²·K`;
-    if (deltaT) deltaT.textContent = `${anom.deltaT}°C`;
-    if (heatGain) heatGain.textContent = `${anom.baseHeatGainKw} kW (${Math.round(anom.baseHeatGainKw * 1000)} Watts)`;
-    if (annualLoss) annualLoss.textContent = `₹${anom.annualSavingsInr.toLocaleString('en-IN')} / yr`;
-
-    if (prodCat) prodCat.textContent = product.category;
-    if (prodName) prodName.textContent = anom.retrofitProductName;
-    if (prodBrand) prodBrand.textContent = anom.retrofitBrand;
-    if (prodCost) prodCost.textContent = `₹${anom.retrofitCostInr.toLocaleString('en-IN')}`;
-    if (prodDesc) prodDesc.textContent = anom.description;
-    if (payback) payback.textContent = `${anom.simplePaybackMonths} Months`;
-    if (kwh) kwh.textContent = `${anom.annualSavingsKwh.toLocaleString('en-IN')} kWh/yr`;
-    if (co2) co2.textContent = `${anom.carbonReductionTonsPerYear} MT CO₂e/yr`;
-
+  function openModal(id: string) {
+    const anom = findAnomaly(id);
+    if (!modal || !anom) return;
+    openId = id;
+    fill(anom);
     modal.classList.add('open');
   }
 
   function closeModal() {
+    openId = null;
     modal?.classList.remove('open');
   }
 
-  closeBtn?.addEventListener('click', closeModal);
-  closeModalBtn?.addEventListener('click', closeModal);
-  modal?.addEventListener('click', (e) => {
-    if (e.target === modal) closeModal();
-  });
+  document.getElementById('closeRetrofitModal')?.addEventListener('click', closeModal);
+  document.getElementById('closeModalBtn')?.addEventListener('click', closeModal);
+  modal?.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
-  window.addEventListener('openRetrofitModal', (e: any) => {
-    openModalWithData(e.detail);
-  });
+  window.addEventListener('openRetrofitModal', (e: any) => openModal(e.detail.id));
+  onEngineUpdate(() => { if (openId) { const a = findAnomaly(openId); if (a) fill(a); } });
 </script>

@@ -91,8 +91,8 @@
 </style>
 
 <script>
-  import { INITIAL_ANOMALIES } from '../data/anomalies';
-  import { DEFAULT_BUILDING_PARAMS, generatePythonScript, generateOctaveScript } from '../utils/engine';
+  import { generatePythonScript, generateOctaveScript } from '../utils/engine';
+  import { getState } from '../utils/state';
 
   let currentTab = 'json';
   const modal = document.getElementById('exportModal');
@@ -102,6 +102,8 @@
   const downloadBtn = document.getElementById('downloadFileBtn');
 
   function getExportContent(tab: string): { content: string; filename: string; mime: string; lang: string } {
+    const { params, results } = getState();
+    const anomalies = [...results.anomalies].sort((a, b) => a.planRank - b.planRank);
     if (tab === 'json') {
       const data = {
         metadata: {
@@ -110,8 +112,16 @@
           export_date: new Date().toISOString(),
           building: "IIT Bombay Research Park"
         },
-        building_parameters: DEFAULT_BUILDING_PARAMS,
-        anomalies: INITIAL_ANOMALIES
+        building_parameters: params,
+        totals: {
+          capex_inr: results.totalRetrofitCostInr,
+          annual_savings_inr: results.totalAnnualSavingsInr,
+          simple_payback_months: results.simplePaybackMonths,
+          npv_5yr_inr: results.fiveYearNpvInr,
+          co2_t_per_yr: results.totalCarbonReductionTons
+        },
+        retrofit_plan: results.plan,
+        anomalies
       };
       return {
         content: JSON.stringify(data, null, 2),
@@ -121,16 +131,18 @@
       };
     } else if (tab === 'csv') {
       const headers = [
-        "id", "code", "category", "severity", "orientation", "floor",
-        "lat", "lng", "area_m2", "u_spec", "u_degraded", "delta_u", "delta_t",
-        "heat_gain_kw", "annual_kwh_loss", "annual_cost_inr", "retrofit_product",
-        "retrofit_cost_inr", "payback_months"
+        "plan_rank", "id", "code", "category", "severity", "priority", "orientation", "floor",
+        "lat", "lng", "area_m2", "u_spec", "u_measured", "delta_u", "delta_t",
+        "heat_gain_kw", "annual_kwh_waste", "annual_waste_inr", "retrofit_product",
+        "retrofit_cost_inr", "annual_savings_inr", "payback_months", "npv_5yr_inr", "npv_life_inr", "not_economic"
       ];
-      const rows = INITIAL_ANOMALIES.map(a => [
-        a.id, a.code, `"${a.category}"`, a.severity, a.facadeOrientation, `"${a.floorLevel}"`,
-        a.gps.lat, a.gps.lng, a.areaM2, a.specifiedU, a.degradedU, a.deltaU, a.deltaT,
-        a.baseHeatGainKw, a.annualSavingsKwh, a.annualSavingsInr, `"${a.retrofitProductName}"`,
-        a.retrofitCostInr, a.simplePaybackMonths
+      const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
+      const r2 = (v: number) => (isFinite(v) ? Math.round(v * 100) / 100 : '');
+      const rows = anomalies.map(a => [
+        a.planRank, a.id, a.code, q(a.category), a.severity, q(a.priority), a.facadeOrientation, q(a.floorLevel),
+        a.gps.lat, a.gps.lng, r2(a.areaM2), a.specifiedU, a.degradedU, r2(a.deltaU), a.deltaT,
+        r2(a.heatGainKw), r2(a.annualWasteKwh), r2(a.annualWasteInr), q(a.retrofitProductName),
+        r2(a.retrofitCostInr), r2(a.annualSavingsInr), r2(a.simplePaybackMonths), r2(a.npv5YrInr), r2(a.npvLifeInr), a.notEconomic
       ]);
       const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
       return {
@@ -140,7 +152,7 @@
         lang: "CSV (Comma-Separated Values)"
       };
     } else if (tab === 'python') {
-      const py = generatePythonScript(DEFAULT_BUILDING_PARAMS, INITIAL_ANOMALIES);
+      const py = generatePythonScript(params, anomalies);
       return {
         content: py,
         filename: "joulescan_simulation.py",
@@ -148,7 +160,7 @@
         lang: "PYTHON 3.x (pandas/numpy)"
       };
     } else {
-      const oct = generateOctaveScript(DEFAULT_BUILDING_PARAMS, INITIAL_ANOMALIES);
+      const oct = generateOctaveScript(params, anomalies);
       return {
         content: oct,
         filename: "joulescan_simulation.m",

@@ -1,0 +1,231 @@
+"""
+generate_training_data.py
+=========================
+Regenerates JouleScan_Synthetic_AI_Training_Data.xlsx (synthetic, seeded).
+
+- Equal rows per defect class (the dashboard's 7 classes).
+- Per-class realistic ranges for design U, U degradation (dU), area and
+  orientation. Roofs only for the roof class; Entrance only for air
+  infiltration.
+- Facility mix sets cooling hours: offices / IT parks 2,800-3,600 h,
+  hospitals / hotels 5,000-7,000 h, 24/7 data centres 8,000-8,760 h.
+- The drone surface temperature carries the dU signal:
+      T_surface - T_ambient = 1.2 x dU + N(0, 0.6)   (deg C)
+- Labels come from the rules in joulescan_physics.py: the product is chosen
+  by the C4 rule over the 38-product catalog (no random pick, no cost or U
+  noise), priority from the chosen product's payback, severity from heat gain.
+
+Sheets: Anomaly_Training_Data, Retrofit_Product_Catalog (38), Assumptions.
+The previous 250-row workbook is kept as JouleScan_Synthetic_AI_Training_Data_v1.xlsx.
+
+Usage:  python generate_training_data.py [--rows-per-class 286] [--seed 42]
+"""
+
+import argparse
+import math
+import os
+
+import numpy as np
+import pandas as pd
+
+import joulescan_physics as jp
+
+OUTPUT_PATH = os.path.join(jp.REPO_DIR, "JouleScan_Synthetic_AI_Training_Data.xlsx")
+
+SURFACE_EXCESS_PER_DU = 1.2     # deg C of surface excess per W/m2K of dU
+SURFACE_NOISE_SD = 0.6          # deg C, radiometric + emissivity noise
+
+FACILITIES = {
+    # name: (share, cooling hours range, COP range, T_inside range)
+    "Office / IT Park":   (0.50, (2800, 3600), (3.2, 4.2), (22.0, 25.0)),
+    "Hospital / Hotel":   (0.30, (5000, 7000), (3.0, 3.8), (21.0, 24.0)),
+    "24/7 Data Centre":   (0.20, (8000, 8760), (2.8, 3.6), (20.0, 24.0)),
+}
+
+FACADES = ["North", "South", "East", "West"]
+
+# Per-class ranges: design U (W/m2K), dU (W/m2K), area (m2), orientations
+CLASS_RANGES = {
+    "Window Seal":         {"u_spec": (1.8, 3.3), "du": (0.6, 2.2), "area": (40, 300),  "orient": FACADES},
+    "Thermal Bridge":      {"u_spec": (0.5, 1.5), "du": (0.8, 2.6), "area": (15, 150),  "orient": FACADES},
+    "Air Infiltration":    {"u_spec": (1.2, 3.0), "du": (1.0, 3.0), "area": (20, 150),  "orient": FACADES + ["Entrance"]},
+    "Insulation Gap":      {"u_spec": (0.4, 0.9), "du": (0.6, 1.6), "area": (60, 350),  "orient": FACADES},
+    "Glazing Degradation": {"u_spec": (1.8, 3.0), "du": (0.5, 1.6), "area": (80, 450),  "orient": FACADES},
+    "Moisture Ingress":    {"u_spec": (0.8, 1.6), "du": (0.8, 2.0), "area": (30, 150),  "orient": FACADES},
+    "Uninsulated Roof":    {"u_spec": (0.4, 1.0), "du": (0.4, 1.2), "area": (200, 900), "orient": ["Roof"]},
+}
+
+T_AMBIENT_RANGE = (26.0, 36.0)   # post-sunset ambient, Indian cities in cooling season
+TARIFF_RANGE = (8.5, 13.0)       # Rs/kWh, commercial HT/LT tariffs
+FLOORS_RANGE = (4, 25)           # building height in floors
+MIN_DELTA_T = 3.0                # scans below this dT are discarded by the flight protocol
+
+
+def _u(rng, lo_hi):
+    return float(rng.uniform(*lo_hi))
+
+
+def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    catalog = jp.load_catalog()
+    fac_names = list(FACILITIES)
+    fac_p = [FACILITIES[f][0] for f in fac_names]
+
+    records = []
+    n = 0
+    for cls in jp.DEFECT_CLASSES:
+        r = CLASS_RANGES[cls]
+        made = 0
+        while made < rows_per_class:
+            fac = fac_names[rng.choice(len(fac_names), p=fac_p)]
+            _, hrs_rng, cop_rng, tin_rng = FACILITIES[fac]
+            hours = round(_u(rng, hrs_rng) / 10) * 10
+            cop = round(_u(rng, cop_rng), 2)
+            t_inside = round(_u(rng, tin_rng), 1)
+            t_ambient = round(_u(rng, T_AMBIENT_RANGE), 1)
+            tariff = round(_u(rng, TARIFF_RANGE), 2)
+
+            u_spec = round(_u(rng, r["u_spec"]), 2)
+            du = round(_u(rng, r["du"]), 2)
+            u_meas = round(u_spec + du, 2)
+            area = round(_u(rng, r["area"]), 1)
+            orient = str(rng.choice(r["orient"]))
+            floors = int(rng.integers(FLOORS_RANGE[0], FLOORS_RANGE[1] + 1))
+            if orient == "Roof":
+                floor = floors
+            elif orient == "Entrance":
+                floor = 0
+            else:
+                floor = int(rng.integers(0, floors))
+
+            t_surface = round(t_ambient + SURFACE_EXCESS_PER_DU * du + rng.normal(0, SURFACE_NOISE_SD), 1)
+            delta_t = round(t_surface - t_inside, 1)
+            if delta_t < MIN_DELTA_T:
+                continue
+
+            n += 1
+            defect = jp.Defect(
+                id=f"JS-SYN-{n:05d}", defect_type=cls, area_m2=area, u_specified=u_spec,
+                u_measured=u_meas, delta_t=delta_t, cooling_hours=hours, cop=cop,
+                tariff=tariff, orientation=orient, floor=floor,
+            )
+            dec = jp.choose_product(defect, catalog)
+            q, c = dec.quantification, dec.chosen
+            records.append({
+                "Anomaly_ID": defect.id,
+                "Facility_Type": fac,
+                "Orientation": orient,
+                "Floor_Level": floor,
+                "Anomaly_Type": cls,
+                "T_inside_BMS_C": t_inside,
+                "T_ambient_C": t_ambient,
+                "T_surface_Drone_C": t_surface,
+                "Delta_T_C": delta_t,
+                "Defect_Area_m2": area,
+                "U_specified_W_m2K": u_spec,
+                "U_measured_W_m2K": u_meas,
+                "Delta_U_W_m2K": round(du, 2),
+                "Chiller_COP": cop,
+                "Annual_Cooling_Hrs": hours,
+                "Grid_Tariff_INR_kWh": tariff,
+                "Extra_Heat_Gain_kW": round(q.heat_gain_kw, 3),
+                "Annual_Energy_Waste_kWh": round(q.annual_kwh_waste, 0),
+                "Annual_Waste_Cost_INR": round(q.annual_inr_waste, 0),
+                "Severity": q.severity,
+                "Recommended_Retrofit_ID": c.product_id,
+                "Recommended_Retrofit": c.product_name,
+                "Retrofit_Cost_INR": round(c.capex, 0),
+                "Post_Retrofit_U_W_m2K": round(c.u_post, 3),
+                "Annual_Energy_Saved_kWh": round(c.kwh_saved, 0),
+                "Annual_Savings_INR": round(c.inr_saved, 0),
+                "Payback_Period_Months": round(c.payback_months, 1) if math.isfinite(c.payback_months) else 9999.0,
+                "NPV_5Yr_INR": round(c.npv_5, 0),
+                "NPV_Life_INR": round(c.npv_life, 0),
+                "BRSR_CO2e_Reduction_t_yr": round(c.co2_saved_t, 3),
+                "Not_Economic": dec.not_economic,
+                "Retrofit_Priority": dec.priority,
+            })
+            made += 1
+    return pd.DataFrame.from_records(records)
+
+
+def catalog_frame() -> pd.DataFrame:
+    return pd.DataFrame([
+        {
+            "Product_ID": p.id,
+            "Defect_Class": p.defect_class,
+            "Product_Family": p.category,
+            "Product_Name": p.name,
+            "Brand": p.brand,
+            "Material_Cost": p.material_cost_text,
+            "Labour_Cost": p.labour_cost_text,
+            "Installed_Cost_INR_per_m2_defect": round(p.cost_per_m2, 1),
+            "Achievable_U_Reduction_W_m2K": p.achievable_u_reduction,
+            "Expected_Life_Years": p.expected_life_years,
+        }
+        for p in jp.load_catalog()
+    ])
+
+
+def assumptions_frame(seed: int, rows_per_class: int) -> pd.DataFrame:
+    rows = [
+        ("Data", "Synthetic", "Every row is generated; no real buildings or scans."),
+        ("Seed", seed, "numpy default_rng seed"),
+        ("Rows per class", rows_per_class, "Equal rows for each of the 7 defect classes"),
+        ("Defect classes", ", ".join(jp.DEFECT_CLASSES), "Dashboard classes (D0-6)"),
+        ("Catalog", "38 products from joulescan-dashboard/src/data/retrofits.ts", "D2"),
+        ("Access / installation overhead", jp.ACCESS_OVERHEAD, "On material + labour (D0-1)"),
+        ("Tariff escalation", jp.TARIFF_ESCALATION, "Per year (D0-2)"),
+        ("Discount rate", jp.DISCOUNT_RATE, "D0-3"),
+        ("Grid emission factor (kg CO2/kWh)", jp.GRID_EMISSION_FACTOR, "CEA (D0-5)"),
+        ("Priority rule", "P1 < 12, P2 12-24, P3 > 24 months", "Chosen product's payback (D0-7)"),
+        ("Severity rule", "High >= 6 kW, Medium 2.5-6, Low < 2.5", "Heat gain (D0-8)"),
+        ("Product choice", "Shortest payback with lifetime NPV > 0, tie-break higher lifetime NPV", "C4"),
+        ("Post-retrofit U", "max(0.9 x U_spec, U_meas - achievable reduction)", "C3"),
+        ("Drone surface signal", f"T_surface - T_ambient = {SURFACE_EXCESS_PER_DU} x dU + N(0, {SURFACE_NOISE_SD})", "Assumed, to be calibrated on real scans"),
+        ("Delta T", "T_surface - T_inside", f"Rows with dT < {MIN_DELTA_T} C are discarded"),
+        ("Post-sunset ambient (C)", f"{T_AMBIENT_RANGE[0]}-{T_AMBIENT_RANGE[1]}", ""),
+        ("Tariff (Rs/kWh)", f"{TARIFF_RANGE[0]}-{TARIFF_RANGE[1]}", ""),
+        ("Joint metres per m2 of window", jp.JOINT_M_PER_M2, "Converts per-metre prices"),
+        ("Joint metres per cartridge", jp.JOINT_M_PER_CARTRIDGE, "600 ml in a 10 x 5 mm joint"),
+        ("m2 per door set", jp.M2_PER_DOOR_SET, ""),
+        ("Slab-edge metres per m2", jp.SLAB_EDGE_M_PER_M2, "Thermal bridge per-metre prices"),
+    ]
+    for fac, (share, hrs, cop, tin) in FACILITIES.items():
+        rows.append((f"Facility: {fac}", f"share {share:.0%}", f"hours {hrs[0]}-{hrs[1]}, COP {cop[0]}-{cop[1]}, T_inside {tin[0]}-{tin[1]} C"))
+    for cls, r in CLASS_RANGES.items():
+        rows.append((f"Class: {cls}", f"U_spec {r['u_spec'][0]}-{r['u_spec'][1]}, dU {r['du'][0]}-{r['du'][1]}, area {r['area'][0]}-{r['area'][1]} m2", "orientations: " + ", ".join(r["orient"])))
+    return pd.DataFrame(rows, columns=["Assumption", "Value", "Note"])
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rows-per-class", type=int, default=286)
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--out", default=OUTPUT_PATH)
+    args = ap.parse_args()
+
+    df = generate(args.rows_per_class, args.seed)
+    with pd.ExcelWriter(args.out, engine="openpyxl") as xw:
+        df.to_excel(xw, sheet_name="Anomaly_Training_Data", index=False)
+        catalog_frame().to_excel(xw, sheet_name="Retrofit_Product_Catalog", index=False)
+        assumptions_frame(args.seed, args.rows_per_class).to_excel(xw, sheet_name="Assumptions", index=False)
+
+    print(f"[+] Wrote {len(df)} rows -> {args.out}")
+    print("\nRows per defect class:")
+    print(df["Anomaly_Type"].value_counts().to_string())
+    print("\nPriority distribution:")
+    print(df["Retrofit_Priority"].value_counts().sort_index().to_string())
+    print("\nSeverity distribution:")
+    print(df["Severity"].value_counts().to_string())
+    print("\nMedian payback (months) per class:")
+    print(df.groupby("Anomaly_Type")["Payback_Period_Months"].median().round(1).to_string())
+    print("\nMedian payback (months) per facility:")
+    print(df.groupby("Facility_Type")["Payback_Period_Months"].median().round(1).to_string())
+    print(f"\nNot economic: {df['Not_Economic'].mean():.1%} of rows; negative 5-yr NPV: {(df['NPV_5Yr_INR'] < 0).mean():.1%}")
+    print("Priority x severity crosstab (they are independent labels):")
+    print(pd.crosstab(df["Retrofit_Priority"], df["Severity"]).to_string())
+
+
+if __name__ == "__main__":
+    main()

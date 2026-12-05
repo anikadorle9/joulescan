@@ -1,25 +1,95 @@
 /**
  * aiLoader.ts
- * Loads the pre-baked JouleScan ML predictions from /ai_predictions.json
- * and provides helpers for merging ML outputs into anomaly objects + sensitivity lookups.
+ * Loads /ai_predictions.json written by bake_predictions.py.
+ *
+ * The dashboard's displayed numbers come from utils/engine.ts (which mirrors
+ * joulescan_physics.py). This file only provides model metadata (honest
+ * metrics of the ML surrogates) and the baked ML estimates for reference.
  */
+
+export interface ClassifierInfo {
+  accuracy: number;
+  majority_baseline_accuracy: number;
+  majority_class: string;
+  macro_f1: number;
+  cv_macro_f1: number;
+  per_class: Record<string, { precision: number; recall: number; f1: number; support: number }>;
+}
+
+export interface ModelInfo {
+  trained_on: string;
+  n_rows: number;
+  n_test: number;
+  features: string[];
+  priority: ClassifierInfo;
+  severity: ClassifierInfo;
+  regression_r2: Record<string, number>;
+  regression_mean_r2: number;
+}
+
+export interface AIAlternative {
+  productId: string;
+  product: string;
+  capexInr: number;
+  annualSavingsInr: number;
+  paybackMonths: number | null;
+  npv5YrInr: number;
+  npvLifeInr: number;
+  economic: boolean;
+}
 
 export interface AIPrediction {
   id: string;
   code: string;
+  category: string;
   priority: string;
   severity: string;
+  notEconomic: boolean;
+  areaM2: number;
+  deltaU: number;
   heatGainKw: number;
-  annualEnergyKwh: number;
+  annualEnergyWasteKwh: number;
+  annualWasteInr: number;
+  annualEnergySavedKwh: number;
   annualSavingsInr: number;
-  paybackMonths: number;
+  paybackMonths: number | null;
   npv5YrInr: number;
+  npvLifeInr: number;
   co2eReductionT: number;
+  retrofitProductId: string;
   retrofitProduct: string;
   retrofitBrand: string;
   retrofitCostInr: number;
   costPerM2: number;
+  postRetrofitU: number;
   lifespan: number;
+  alternatives: AIAlternative[];
+  ml_estimates: Record<string, string | number | null>;
+}
+
+export interface AIPortfolio {
+  totalRetrofitCapexInr: number;
+  annualSavingsInr: number;
+  annualKwhSaved: number;
+  simplePaybackMonths: number | null;
+  npv5YrInr: number;
+  co2eReductionTPerYear: number;
+  totalHeatGainKw: number;
+}
+
+export interface AIPlanRow {
+  rank: number;
+  id: string;
+  defectType: string;
+  product: string;
+  capexInr: number;
+  annualSavingsInr: number;
+  paybackMonths: number | null;
+  priority: string;
+  severity: string;
+  notEconomic: boolean;
+  cumulativeCapexInr: number | null;
+  cumulativeSavingsInr: number | null;
 }
 
 export interface SensitivityPoint {
@@ -28,26 +98,23 @@ export interface SensitivityPoint {
   area: number;
   heatGainKw: number;
   annualSavingsInr: number;
-  paybackMonths: number;
+  retrofitCostInr: number;
+  paybackMonths: number | null;
   npv5YrInr: number;
-}
-
-export interface AIPortfolio {
-  totalRetrofitCapexInr: number;
-  annualSavingsInr: number;
-  simplePaybackMonths: number;
-  npv5YrInr: number;
-  co2eReductionTPerYear: number;
+  priority: string;
+  severity: string;
+  retrofitProduct: string;
+  mlPriority: string;
 }
 
 export interface AIPayload {
   generated_at: string;
-  model_info: {
-    priority_accuracy: number;
-    severity_accuracy: number;
-    regression_mean_r2: number;
-  };
+  source_of_truth: string;
+  model_info: ModelInfo;
+  assumptions: Record<string, number | string>;
+  building: Record<string, unknown>;
   portfolio: AIPortfolio;
+  retrofit_plan: AIPlanRow[];
   anomaly_predictions: Record<string, AIPrediction>;
   sensitivity_grid: SensitivityPoint[];
 }
@@ -59,17 +126,17 @@ export async function loadAIPredictions(): Promise<AIPayload | null> {
   try {
     const res = await fetch('/ai_predictions.json');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    _cache = await res.json() as AIPayload;
+    _cache = (await res.json()) as AIPayload;
     return _cache;
   } catch (e) {
-    console.warn('[JouleScan] ai_predictions.json not found — using hardcoded fallback.', e);
+    console.warn('[JouleScan] ai_predictions.json not found — model metrics unavailable.', e);
     return null;
   }
 }
 
 /**
- * Find nearest sensitivity grid point for given ΔT, tariff, area.
- * Uses Euclidean distance on normalized axes.
+ * Nearest sensitivity-grid point for given ΔT, tariff, area
+ * (Euclidean distance on normalized axes).
  */
 export function getSensitivityPrediction(
   grid: SensitivityPoint[],
@@ -78,57 +145,16 @@ export function getSensitivityPrediction(
   area: number
 ): SensitivityPoint | null {
   if (!grid || grid.length === 0) return null;
-
-  // Normalize ranges: ΔT 5-25, tariff 8-16, area 50-500
   const norm = (v: number, min: number, max: number) => (v - min) / (max - min);
-  const nDT = norm(deltaT, 5, 25);
-  const nTR = norm(tariff, 8, 16);
-  const nAR = norm(area, 50, 500);
-
+  let best = grid[0];
   let bestDist = Infinity;
-  let best: SensitivityPoint = grid[0];
-
   for (const pt of grid) {
-    const d = Math.sqrt(
-      (norm(pt.deltaT, 5, 25) - nDT) ** 2 +
-      (norm(pt.tariff, 8, 16) - nTR) ** 2 +
-      (norm(pt.area,   50, 500) - nAR) ** 2
+    const d = Math.hypot(
+      norm(pt.deltaT, 5, 25) - norm(deltaT, 5, 25),
+      norm(pt.tariff, 8, 16) - norm(tariff, 8, 16),
+      norm(pt.area, 50, 500) - norm(area, 50, 500)
     );
     if (d < bestDist) { bestDist = d; best = pt; }
   }
-
   return best;
-}
-
-/**
- * Scale portfolio KPIs linearly when building params change.
- * (tariff and area scaling relative to the baked defaults)
- */
-export function scalePortfolio(
-  base: AIPortfolio,
-  tariff: number,
-  escalationRate: number,
-  facadeAreaSqFt: number
-): AIPortfolio {
-  const tariffRatio  = tariff / 11.0;          // default baked at ₹11
-  const areaRatio    = facadeAreaSqFt / 60000;  // default baked at 60k sqft
-
-  const annualSavings = base.annualSavingsInr * tariffRatio * areaRatio;
-  const capex         = base.totalRetrofitCapexInr * areaRatio;
-  const payback       = capex > 0 && annualSavings > 0
-                          ? (capex / annualSavings) * 12 : base.simplePaybackMonths;
-
-  // 5-yr NPV with dynamic escalation
-  let npv = -capex;
-  for (let yr = 1; yr <= 5; yr++) {
-    npv += annualSavings * Math.pow(1 + escalationRate, yr - 1);
-  }
-
-  return {
-    totalRetrofitCapexInr:  Math.round(capex),
-    annualSavingsInr:       Math.round(annualSavings),
-    simplePaybackMonths:    Math.round(payback * 10) / 10,
-    npv5YrInr:              Math.round(npv),
-    co2eReductionTPerYear:  Math.round(base.co2eReductionTPerYear * areaRatio * 10) / 10,
-  };
 }
