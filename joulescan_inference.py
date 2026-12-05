@@ -55,10 +55,18 @@ if sys.platform.startswith("win"):
 
 DEFAULT_EXCEL = os.path.join(jp.REPO_DIR, "JouleScan_Synthetic_AI_Training_Data.xlsx")
 
-# Drone-temperature assumption shared with generate_training_data.py:
-#   T_surface - T_ambient = SURFACE_EXCESS_PER_DU x dU (+ noise)
-# Used to estimate U_measured when a caller gives only drone temperatures.
-SURFACE_EXCESS_PER_DU = 1.2
+# Scan inputs (drone flight). When a caller gives U_measured but no scan, a
+# scan is simulated for the ML features at the pilot scan night (Mumbai TMYx,
+# 15 Jan 02:00-03:00: 15.8 C outdoors, calm, sky -0.8 C, 8.2 h after sunset).
+DEFAULT_SCAN_NIGHT = {"tOut": 15.8, "tSky": -0.79, "wind": 0.0, "hrsAfterSunset": 8.23, "tDew": 10.9}
+SCAN_FEATURES = [
+    "T_surface_defect_C",
+    "T_surface_sound_C",
+    "T_outside_scan_C",
+    "Wind_scan_m_s",
+    "T_sky_C",
+    "Hours_after_sunset",
+]
 
 
 # ==============================================================================
@@ -73,8 +81,7 @@ CATEGORICAL_FEATURES = [
 NUMERICAL_FEATURES = [
     "Floor_Level",
     "T_inside_BMS_C",
-    "T_ambient_C",
-    "T_surface_Drone_C",
+    *SCAN_FEATURES,
     "Delta_T_C",
     "Defect_Area_m2",
     "U_specified_W_m2K",
@@ -343,9 +350,12 @@ class JouleScanPredictor:
     def _normalize_input(raw_input: Dict[str, Any]) -> Dict[str, Any]:
         """
         Accepts snake_case / PascalCase keys. Anomaly_Type is required and must
-        be one of the 7 defect classes. U_measured may be omitted: it is then
-        estimated from the drone temperatures (see SURFACE_EXCESS_PER_DU).
-        Drone inputs (T_inside, T_ambient, T_surface) describe the scan.
+        be one of the 7 defect classes. Scan inputs: T_surface_defect_C,
+        T_surface_sound_C, T_outside_scan_C, Wind_scan_m_s, T_sky_C (or
+        IR_horizontal_W_m2), Hours_after_sunset, Wet_surface; T_inside_BMS_C is
+        the indoor temperature during the scan. If U_measured is omitted it is
+        estimated from the scan (joulescan_physics.estimate_u_from_scan); if the
+        scan is omitted it is simulated from U_measured at DEFAULT_SCAN_NIGHT.
         The energy climate comes from the weather file: Schedule ('office' or
         '24x7'; default from Annual_Cooling_Hrs, >= 6,000 h means 24x7),
         setpoint T_inside_BMS_C, and City (a key of
@@ -369,23 +379,53 @@ class JouleScanPredictor:
                 f"Unknown defect type {anomaly_type!r}. Valid types: {', '.join(jp.DEFECT_CLASSES)}"
             )
 
-        t_inside = float(get(["T_inside_BMS_C", "t_inside", "t_bms"], 23.0))
-        t_ambient = float(get(["T_ambient_C", "t_ambient", "t_amb"], 32.0))
-        t_surface = float(get(["T_surface_Drone_C", "t_surface", "t_drone"], 36.0))
+        t_inside = float(get(["T_inside_BMS_C", "t_inside", "t_bms"], 24.0))
         u_spec = float(get(["U_specified_W_m2K", "u_specified", "u_spec"], 2.0))
         u_meas_raw = get(["U_measured_W_m2K", "u_measured", "u_meas", "u_degraded", "degradedU"])
+        orientation = str(get(["Orientation", "facade_orientation", "facing"], "North"))
+
+        # --- scan ---
+        t_def_raw = get(["T_surface_defect_C", "t_defect"])
+        t_snd_raw = get(["T_surface_sound_C", "t_sound"])
+        has_scan = t_def_raw is not None and t_snd_raw is not None
+        night = DEFAULT_SCAN_NIGHT
+        t_out = float(get(["T_outside_scan_C", "t_outside", "t_out"], night["tOut"]))
+        wind = float(get(["Wind_scan_m_s", "wind"], night["wind"]))
+        ir = get(["IR_horizontal_W_m2", "horizontal_ir"])
+        t_sky_raw = get(["T_sky_C", "t_sky"])
+        if t_sky_raw is not None:
+            t_sky = float(t_sky_raw)
+        elif ir is not None or get(["T_outside_scan_C", "t_outside", "t_out"]) is not None:
+            t_sky = jp.sky_temperature_c(t_out, float(ir) if ir is not None else None)   # EPW IR or Swinbank
+        else:
+            t_sky = night["tSky"]
+        hrs = float(get(["Hours_after_sunset", "hours_after_sunset"], night["hrsAfterSunset"]))
+        wet = bool(get(["Wet_surface", "wet"], False))
+        if not has_scan and u_meas_raw is None:
+            raise ValueError("Give U_measured_W_m2K or a scan (T_surface_defect_C and T_surface_sound_C).")
+        if has_scan:
+            t_def, t_snd = float(t_def_raw), float(t_snd_raw)
+            scan_source = "drone scan"
+        else:
+            f_sky = jp.sky_view_factor(orientation)
+            args_ = (t_inside, t_out, t_sky, wind, f_sky)
+            t_snd = jp.forward_surface_temperature(u_spec, *args_)
+            t_def = jp.forward_surface_temperature(float(u_meas_raw), *args_)
+            scan_source = "simulated (no scan given)"
+        scan = jp.estimate_u_from_scan(u_spec, t_def, t_snd, t_inside, t_out, t_sky, wind, orientation, hrs, wet)
         if u_meas_raw is not None:
             u_meas = float(u_meas_raw)
             u_meas_source = "measured"
+        elif scan["u_estimate"] is not None and scan["u_estimate"] > 0:
+            u_meas = scan["u_estimate"]
+            u_meas_source = "drone scan (conductance-ratio method)"
         else:
-            u_meas = u_spec + max(0.0, (t_surface - t_ambient) / SURFACE_EXCESS_PER_DU)
-            u_meas_source = "estimated from drone temperatures"
+            raise ValueError("U could not be estimated from this scan (no measurable heat flow); give U_measured_W_m2K.")
 
         city = str(get(["City", "climate"], "Mumbai"))
         if city not in jp.CLIMATES:
             raise ValueError(f"Unknown city {city!r}. Valid cities: {', '.join(jp.CLIMATES)}")
         hum_scale, solar_scale = jp.CLIMATES[city]
-        orientation = str(get(["Orientation", "facade_orientation", "facing"], "North"))
         hours_raw = get(["Annual_Cooling_Hrs", "cooling_hrs", "hours"])
         schedule = str(get(["Schedule", "schedule"],
                            "24x7" if hours_raw is not None and float(hours_raw) >= 6000 else jp.DEFAULT_SCHEDULE))
@@ -398,8 +438,14 @@ class JouleScanPredictor:
             "Orientation": orientation,
             "Floor_Level": int(get(["Floor_Level", "floor"], 5)),
             "T_inside_BMS_C": t_inside,
-            "T_ambient_C": t_ambient,
-            "T_surface_Drone_C": t_surface,
+            "T_surface_defect_C": t_def,
+            "T_surface_sound_C": t_snd,
+            "T_outside_scan_C": t_out,
+            "Wind_scan_m_s": wind,
+            "T_sky_C": t_sky,
+            "Hours_after_sunset": hrs,
+            "_scan": scan,
+            "_scan_source": scan_source,
             "Delta_T_C": clim.delta_t,
             "Defect_Area_m2": float(get(["Defect_Area_m2", "area_m2", "area"], 100.0)),
             "U_specified_W_m2K": u_spec,
@@ -463,6 +509,7 @@ class JouleScanPredictor:
                 "U_specified_W_m2K": row["U_specified_W_m2K"],
                 "U_measured_W_m2K": _round(row["U_measured_W_m2K"], 3),
                 "U_measured_source": row["_u_measured_source"],
+                "U_confidence": row["_scan"]["confidence"] if row["_u_measured_source"].startswith("drone") else "measured",
                 "City": row["_city"],
                 "Schedule": row["_schedule"],
                 "Effective_Delta_T_C": _round(row["Delta_T_C"], 2),
@@ -521,6 +568,17 @@ class JouleScanPredictor:
                 "Tariff_Escalation": self.escalation,
                 "Discount_Rate": self.discount,
             },
+            "Scan": {
+                "Source": row["_scan_source"],
+                "Spot": row["_scan"]["spot"],
+                "Contrast_K": _round(row["_scan"]["contrast_k"], 2),
+                "U_scan_estimate": _round(row["_scan"]["u_estimate"], 3),
+                "U_scan_sigma": _round(row["_scan"]["u_estimate_sigma"], 3),
+                "U_flux_ratio": _round(row["_scan"]["u_ratio"], 3),
+                "U_absolute": _round(row["_scan"]["u_absolute"], 3),
+                "Confidence": row["_scan"]["confidence"],
+                "Warnings": [w["message"] for w in row["_scan"]["warnings"]],
+            },
             "ml_estimates": self._ml_estimates(row),
         }
 
@@ -563,8 +621,6 @@ HANDOVER_SCENARIOS = [
             "Orientation": "Entrance",
             "Floor_Level": 0,
             "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 31.0,
-            "T_surface_Drone_C": 34.0,
             "Defect_Area_m2": 35.0,
             "U_specified_W_m2K": 1.5,
             "U_measured_W_m2K": 4.0,
@@ -580,8 +636,6 @@ HANDOVER_SCENARIOS = [
             "Orientation": "North",
             "Floor_Level": 8,
             "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 40.0,
-            "T_surface_Drone_C": 42.0,
             "Defect_Area_m2": 180.0,
             "U_specified_W_m2K": 2.8,
             "U_measured_W_m2K": 4.5,
@@ -591,20 +645,24 @@ HANDOVER_SCENARIOS = [
         },
     },
     {
-        "Scenario_Name": "Scenario 3: Spandrel insulation gap (IT office, U from drone temps)",
+        "Scenario_Name": "Scenario 3: Spandrel insulation gap (Pune IT office, U from a drone scan; true U 1.4)",
         "Input": {
             "Anomaly_Type": "Insulation Gap",
             "Orientation": "West",
             "Floor_Level": 3,
             "T_inside_BMS_C": 24.0,
-            "T_ambient_C": 32.0,
-            "T_surface_Drone_C": 33.4,
+            "T_surface_defect_C": 13.35,
+            "T_surface_sound_C": 12.37,
+            "T_outside_scan_C": 15.8,
+            "Wind_scan_m_s": 0.0,
+            "T_sky_C": -0.79,
+            "Hours_after_sunset": 8.2,
             "Defect_Area_m2": 150.0,
             "U_specified_W_m2K": 0.6,
             "Chiller_COP": 2.8,
             "Schedule": "office",
             "Grid_Tariff_INR_kWh": 14.53,
-            "City": "Bengaluru",
+            "City": "Pune",
         },
     },
     {
@@ -614,8 +672,6 @@ HANDOVER_SCENARIOS = [
             "Orientation": "West",
             "Floor_Level": 6,
             "T_inside_BMS_C": 23.0,
-            "T_ambient_C": 31.0,
-            "T_surface_Drone_C": 32.5,
             "Defect_Area_m2": 260.0,
             "U_specified_W_m2K": 2.4,
             "U_measured_W_m2K": 3.3,
@@ -639,6 +695,9 @@ def run_handover_test(predictor: JouleScanPredictor) -> None:
         p, r = res["Predictions"], res["Recommended_Retrofit"]
         print(f"  * Priority / Severity   : {p['Retrofit_Priority']} | {p['Severity']}")
         print(f"  * Heat gain             : {p['Extra_Heat_Gain_kW']} kW (waste {p['Annual_Energy_Waste_kWh']:,.0f} kWh/yr, Rs {p['Annual_Waste_Cost_INR']:,.0f}/yr)")
+        sc = res["Scan"]
+        print(f"  * Scan                  : {sc['Spot']} spot ({sc['Contrast_K']:+.2f} K, {sc['Source']}); U from scan {sc['U_scan_estimate']} +/- {sc['U_scan_sigma']} "
+              f"(U used: {res['Input_Summary']['U_measured_W_m2K']}, {res['Input_Summary']['U_measured_source']}); confidence {sc['Confidence']}, {len(sc['Warnings'])} warning(s)")
         print(f"  * Chosen product        : {r['Product_Name']} ({r['Brand']})")
         print(f"  * Capex                 : Rs {r['Total_Estimated_Retrofit_Cost_INR']:,.0f} (Rs {r['Installed_Cost_INR_m2']:,.0f}/m2 + {r['Access_Overhead']:.0%} access)")
         print(f"  * Savings               : Rs {p['Annual_Savings_INR']:,.0f}/yr -> payback {p['Payback_Period_Months']} months")

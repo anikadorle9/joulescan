@@ -13,9 +13,17 @@ Regenerates JouleScan_Synthetic_AI_Training_Data.xlsx (synthetic, seeded).
   TMYx weather summary for that schedule and setpoint.
 - Each row gets a city (joulescan_physics.CLIMATES): Mumbai uses the weather
   file as is; other cities scale its humidity and solar (approximate).
-- The drone scan temperatures are separate from the energy climate and only
-  feed the ML inputs. The surface temperature carries the dU signal:
-      T_surface - T_ambient = 1.2 x dU + N(0, 0.6)   (deg C)
+- Drone scans are simulated with the steady-state outer-surface energy
+  balance (joulescan_physics.forward_surface_temperature) for two patches of
+  the same wall: the defect (U_measured) and a sound patch (U_specified),
+  under real Mumbai night hours (22:00-05:00) sampled from the TMYx file
+  (weather_mumbai_night.json): outdoor temperature, wind, sky temperature,
+  rain and hours after sunset. Camera noise N(0, 0.3 K) is added to each
+  reading. A defect comes out as a cold spot when the outdoor environment is
+  warmer than indoors and as a warm spot when it is cooler. The scan is then
+  inverted with the sound-wall ratio method (estimate_u_from_scan) and its
+  flight-condition warnings are recorded. Energy still uses U_measured and
+  the weather file, so the money labels do not depend on the scan.
 - Labels come from the rules in joulescan_physics.py: the product is chosen
   by the C4 rule over the 38-product catalog (no random pick, no cost or U
   noise), priority from the chosen product's payback, severity from heat gain.
@@ -27,6 +35,7 @@ Usage:  python generate_training_data.py [--rows-per-class 286] [--seed 42]
 """
 
 import argparse
+import json
 import math
 import os
 
@@ -37,8 +46,7 @@ import joulescan_physics as jp
 
 OUTPUT_PATH = os.path.join(jp.REPO_DIR, "JouleScan_Synthetic_AI_Training_Data.xlsx")
 
-SURFACE_EXCESS_PER_DU = 1.2     # deg C of surface excess per W/m2K of dU
-SURFACE_NOISE_SD = 0.6          # deg C, radiometric + emissivity noise
+NIGHT_JSON = os.path.join(jp.DASHBOARD_SRC, "data", "weather_mumbai_night.json")
 
 FACILITIES = {
     # name: (share, schedule, system COP range, setpoint range)
@@ -66,12 +74,10 @@ CLASS_RANGES = {
     "Uninsulated Roof":    {"u_spec": (0.4, 1.0), "du": (0.4, 1.2), "area": (200, 900), "orient": ["Roof"]},
 }
 
-T_AMBIENT_RANGE = (26.0, 36.0)   # post-sunset ambient, Indian cities in cooling season
 # Target market: commercial buildings in MSEDCL's area (MERC Case 75 of 2025,
 # FY 2026-27). HT II for large buildings, LT II(C) for smaller ones.
 TARIFF_MIX = {"msedcl_ht2": 0.75, "msedcl_lt2c": 0.25}
 FLOORS_RANGE = (4, 25)           # building height in floors
-MIN_DELTA_T = 3.0                # scans below this dT are discarded by the flight protocol
 
 
 def _u(rng, lo_hi):
@@ -80,7 +86,10 @@ def _u(rng, lo_hi):
 
 def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
+    scan_rng = np.random.default_rng(seed + 1000)   # separate stream for scan nights and camera noise
     catalog = jp.load_catalog()
+    with open(NIGHT_JSON, encoding="utf-8") as f:
+        nights = json.load(f)["samples"]
     fac_names = list(FACILITIES)
     fac_p = [FACILITIES[f][0] for f in fac_names]
     city_names = list(CITIES)
@@ -96,7 +105,6 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
             _, schedule, cop_rng, tin_rng = FACILITIES[fac]
             cop = round(_u(rng, cop_rng), 2)
             t_inside = round(_u(rng, tin_rng), 1)
-            t_ambient = round(_u(rng, T_AMBIENT_RANGE), 1)
             utility = list(TARIFF_MIX)[rng.choice(len(TARIFF_MIX), p=list(TARIFF_MIX.values()))]
             tariff = jp.TARIFFS[utility]["rate"]
             city = city_names[rng.choice(len(city_names), p=city_p)]
@@ -115,10 +123,17 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
             else:
                 floor = int(rng.integers(0, floors))
 
-            t_surface = round(t_ambient + SURFACE_EXCESS_PER_DU * du + rng.normal(0, SURFACE_NOISE_SD), 1)
-            scan_delta_t = round(t_surface - t_inside, 1)
-            if scan_delta_t < MIN_DELTA_T:
-                continue
+            # --- simulated drone scan (does not affect energy) ---
+            night = nights[int(scan_rng.integers(len(nights)))]
+            f_sky = jp.sky_view_factor(orient)
+            args_ = (t_inside, night["tOut"], night["tSky"], night["wind"], f_sky)
+            t_sound = round(jp.forward_surface_temperature(u_spec, *args_) + scan_rng.normal(0, jp.CAMERA_NOISE_K), 2)
+            t_defect = round(jp.forward_surface_temperature(u_meas, *args_) + scan_rng.normal(0, jp.CAMERA_NOISE_K), 2)
+            wet = night["rain3h"] >= jp.WET_RAIN_MM_3H or t_sound <= night["tDew"]
+            est = jp.estimate_u_from_scan(
+                u_spec, t_defect, t_sound, t_inside, night["tOut"], night["tSky"], night["wind"], orient,
+                night["hrsAfterSunset"], wet,
+            )
             clim = jp.defect_climate(cls, orient, schedule, t_inside, humidity_scale, solar_scale)
 
             n += 1
@@ -140,9 +155,21 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
                 "Floor_Level": floor,
                 "Anomaly_Type": cls,
                 "T_inside_BMS_C": t_inside,
-                "T_ambient_C": t_ambient,
-                "T_surface_Drone_C": t_surface,
-                "Scan_Delta_T_C": scan_delta_t,
+                "T_surface_defect_C": t_defect,
+                "T_surface_sound_C": t_sound,
+                "T_outside_scan_C": night["tOut"],
+                "Wind_scan_m_s": night["wind"],
+                "T_sky_C": night["tSky"],
+                "Hours_after_sunset": night["hrsAfterSunset"],
+                "Scan_Month": night["m"],
+                "Wet_surface": wet,
+                "Spot": est["spot"],
+                "U_scan_est": None if est["u_estimate"] is None else round(est["u_estimate"], 3),
+                "U_scan_sigma": None if est["u_estimate_sigma"] is None else round(est["u_estimate_sigma"], 3),
+                "U_flux_ratio_est": None if est["u_ratio"] is None else round(est["u_ratio"], 3),
+                "U_absolute_est": None if est["u_absolute"] is None else round(est["u_absolute"], 3),
+                "Scan_Confidence": est["confidence"],
+                "Scan_Warnings": ";".join(w["code"] for w in est["warnings"]),
                 "Delta_T_C": round(clim.delta_t, 2),
                 "Defect_Area_m2": area,
                 "U_specified_W_m2K": u_spec,
@@ -212,9 +239,7 @@ def assumptions_frame(seed: int, rows_per_class: int) -> pd.DataFrame:
         ("Severity rule", "High >= 6 kW, Medium 2.5-6, Low < 2.5", "Heat gain (D0-8)"),
         ("Product choice", "Shortest payback with lifetime NPV > 0, tie-break higher lifetime NPV", "C4"),
         ("Post-retrofit U", "max(0.9 x U_spec, U_meas - achievable reduction)", "C3"),
-        ("Drone surface signal", f"T_surface - T_ambient = {SURFACE_EXCESS_PER_DU} x dU + N(0, {SURFACE_NOISE_SD})", "Assumed, to be calibrated on real scans"),
-        ("Delta T", "T_surface - T_inside", f"Rows with dT < {MIN_DELTA_T} C are discarded"),
-        ("Post-sunset ambient (C)", f"{T_AMBIENT_RANGE[0]}-{T_AMBIENT_RANGE[1]}", ""),
+        ("Drone scan", "Outer-surface energy balance for defect and sound patches, real Mumbai night hours", f"Camera noise N(0, {jp.CAMERA_NOISE_K} K); see Engine rows below"),
         ("Tariff (Rs/kWh)", ", ".join(f"{k} {jp.TARIFFS[k]['rate']} ({v:.0%})" for k, v in TARIFF_MIX.items()), "MERC Case 75 of 2025, FY 2026-27 (energy + wheeling)"),
         ("Latent load (air leaks)", "dU x A x (3.01/1.23) x dW / 1000 kW", "Window Seal and Air Infiltration; ASHRAE air-load factors"),
         ("Solar gain, glass", "A x I x dSHGC (kWh thermal/yr), I over cooled hours", "Glazing Degradation; dSHGC = catalog shgcImprovement"),
@@ -266,6 +291,17 @@ def main():
     print("\nMedian payback (months) per facility:")
     print(df.groupby("Facility_Type")["Payback_Period_Months"].median().round(1).to_string())
     print(f"\nNot economic: {df['Not_Economic'].mean():.1%} of rows; negative 5-yr NPV: {(df['NPV_5Yr_INR'] < 0).mean():.1%}")
+    print("\nSimulated scans:")
+    print(f"  spots: {df['Spot'].value_counts().to_dict()}")
+    for col in ("U_scan_est", "U_flux_ratio_est", "U_absolute_est"):
+        for label, mask in (("all", df[col].notna()), ("confidence medium/high", df[col].notna() & (df["Scan_Confidence"] != "low"))):
+            if mask.sum() == 0:
+                continue
+            err = (df.loc[mask, col] - df.loc[mask, "U_measured_W_m2K"]).abs() / df.loc[mask, "U_measured_W_m2K"]
+            print(f"  {col:<17} {label:<23} n={mask.sum():>4}  median error {err.median():.1%}  within 10%: {(err <= 0.10).mean():.1%}")
+    codes = df["Scan_Warnings"].str.split(";").explode()
+    print("  warnings (% of rows):", (codes[codes != ""].value_counts() / len(df)).round(3).to_dict())
+    print(f"  confidence: {df['Scan_Confidence'].value_counts().to_dict()}")
     print("Priority x severity crosstab (they are independent labels):")
     print(pd.crosstab(df["Retrofit_Priority"], df["Severity"]).to_string())
 

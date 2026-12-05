@@ -174,5 +174,184 @@
         }
       }
     }
+  },
+  "nightScan": {
+    "reference": "facade patch, sound U 1.0, defect U 2.5 W/m2K, indoor 24.0 C, west-facing",
+    "goodMeans": "detectable contrast, dry, wind <= 4 m/s, >= 3 h after sunset ( |T_in - T_out| >= 10 K is reported separately)",
+    "byMonth": {
+      "1": {
+        "hours": 217,
+        "goodShare": 0.212,
+        "deltaT10Share": 0.0,
+        "meanTOut": 22.3,
+        "meanWind": 0.97,
+        "meanContrastK": 0.62,
+        "wetShare": 0.175
+      },
+      "2": {
+        "hours": 196,
+        "goodShare": 0.087,
+        "deltaT10Share": 0.0,
+        "meanTOut": 23.6,
+        "meanWind": 0.72,
+        "meanContrastK": 0.55,
+        "wetShare": 0.327
+      },
+      "3": {
+        "hours": 217,
+        "goodShare": 0.032,
+        "deltaT10Share": 0.0,
+        "meanTOut": 26.1,
+        "meanWind": 1.45,
+        "meanContrastK": 0.25,
+        "wetShare": 0.157
+      },
+      "4": {
+        "hours": 210,
+        "goodShare": 0.0,
+        "deltaT10Share": 0.0,
+        "meanTOut": 27.9,
+        "meanWind": 1.93,
+        "meanContrastK": 0.15,
+        "wetShare": 0.095
+      },
+      "5": {
+        "hours": 217,
+        "goodShare": 0.0,
+        "deltaT10Share": 0.0,
+        "meanTOut": 29.5,
+        "meanWind": 2.11,
+        "meanContrastK": 0.28,
+        "wetShare": 0.065
+      },
+      "6": {
+        "hours": 210,
+        "goodShare": 0.0,
+        "deltaT10Share": 0.0,
+        "meanTOut": 28.7,
+        "meanWind": 3.29,
+        "meanContrastK": 0.27,
+        "wetShare": 0.79
+      },
+      "7": {
+        "hours": 217,
+        "goodShare": 0.0,
+        "deltaT10Share": 0.0,
+        "meanTOut": 27.5,
+        "meanWind": 4.02,
+        "meanContrastK": 0.18,
+        "wetShare": 0.866
+      },
+      "8": {
+        "hours": 217,
+        "goodShare": 0.0,
+        "deltaT10Share": 0.0,
+        "meanTOut": 27.4,
+        "meanWind": 3.03,
+        "meanContrastK": 0.19,
+        "wetShare": 0.839
+      },
+      "9": {
+        "hours": 210,
+        "goodShare": 0.0,
+        "deltaT10Share": 0.0,
+        "meanTOut": 27.0,
+        "meanWind": 1.83,
+        "meanContrastK": 0.17,
+        "wetShare": 0.657
+      },
+      "10": {
+        "hours": 217,
+        "goodShare": 0.0,
+        "deltaT10Share": 0.0,
+        "meanTOut": 27.1,
+        "meanWind": 1.24,
+        "meanContrastK": 0.17,
+        "wetShare": 0.281
+      },
+      "11": {
+        "hours": 210,
+        "goodShare": 0.005,
+        "deltaT10Share": 0.0,
+        "meanTOut": 25.8,
+        "meanWind": 1.29,
+        "meanContrastK": 0.22,
+        "wetShare": 0.062
+      },
+      "12": {
+        "hours": 217,
+        "goodShare": 0.134,
+        "deltaT10Share": 0.0,
+        "meanTOut": 23.3,
+        "meanWind": 0.86,
+        "meanContrastK": 0.5,
+        "wetShare": 0.101
+      }
+    },
+    "byHourEnding": {
+      "23": {
+        "hours": 365,
+        "goodShare": 0.005,
+        "deltaT10Share": 0.0,
+        "meanTOut": 27.6,
+        "meanWind": 2.55,
+        "meanContrastK": 0.22,
+        "wetShare": 0.277
+      },
+      "24": {
+        "hours": 365,
+        "goodShare": 0.088,
+        "deltaT10Share": 0.0,
+        "meanTOut": 25.9,
+        "meanWind": 0.94,
+        "meanContrastK": 0.39,
+        "wetShare": 0.397
+      },
+      "1": {
+        "hours": 365,
+        "goodShare": 0.008,
+        "deltaT10Share": 0.0,
+        "meanTOut": 27.0,
+        "meanWind": 2.43,
+        "meanContrastK": 0.24,
+        "wetShare": 0.31
+      },
+      "2": {
+        "hours": 365,
+        "goodShare": 0.03,
+        "deltaT10Share": 0.0,
+        "meanTOut": 26.7,
+        "meanWind": 2.23,
+        "meanContrastK": 0.27,
+        "wetShare": 0.353
+      },
+      "3": {
+        "hours": 365,
+        "goodShare": 0.093,
+        "deltaT10Share": 0.0,
+        "meanTOut": 25.1,
+        "meanWind": 0.68,
+        "meanContrastK": 0.44,
+        "wetShare": 0.526
+      },
+      "4": {
+        "hours": 365,
+        "goodShare": 0.022,
+        "deltaT10Share": 0.0,
+        "meanTOut": 26.3,
+        "meanWind": 2.22,
+        "meanContrastK": 0.25,
+        "wetShare": 0.351
+      },
+      "5": {
+        "hours": 365,
+        "goodShare": 0.027,
+        "deltaT10Share": 0.0,
+        "meanTOut": 26.1,
+        "meanWind": 2.27,
+        "meanContrastK": 0.25,
+        "wetShare": 0.362
+      }
+    }
   }
 }

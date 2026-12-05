@@ -2,7 +2,7 @@
 
 **JouleScan** (*"Your Joules, Our Responsibility"*) finds heat leaks in the envelope (walls, glass, joints, roof) of cooled commercial buildings in India and tells the owner which ones to fix first.
 
-1. A drone flies after sunset with a radiometric thermal camera and an RGB camera and scans the facade.
+1. A drone flies at night with a radiometric thermal camera and an RGB camera and scans the facade. Defects show as cold or warm spots against the sound wall, depending on whether heat is flowing in or out (section 2).
 2. An image model (designed, **not in this repo yet**) finds defects and measures their area.
 3. A physics engine turns each defect into extra heat gain (kW), wasted electricity (kWh/yr), cost (Rs/yr) and CO2. It counts heat leaking through the envelope, the humidity that air leaks bring in, and the sun that films and cool roofs keep out.
 4. A retrofit engine prices every matching Indian retrofit product and picks the one with the shortest payback.
@@ -101,7 +101,56 @@ The pilot building is an IT-park office tower in Navi Mumbai, in MSEDCL's supply
 
 Mumbai city and suburbs are supplied by Adani Electricity (AEML), Tata Power and BEST at much lower commercial rates, so the same building on AEML has roughly twice the payback. JouleScan therefore targets MSEDCL-area commercial buildings (Navi Mumbai, Thane, Pune) and 24x7 buildings first; the dashboard lets you switch utility.
 
-## 2. Retrofit decision rules
+## 2. Drone scan: forward model, U from a scan, flight warnings
+
+The image model will give, for each defect, the radiometric temperature of the defect patch and of a sound patch of the same wall. Synthetic scans are generated, and real scans inverted, with the same steady-state outer-surface energy balance (no sun, at night):
+
+```
+heat into the wall through its outer surface (W/m2):
+  q = h_c (T_out - T_s) + eps sigma (F_sky T_sky^4 + F_gnd T_out^4 - T_s^4)
+  q = K (T_s - T_in),   K = 1 / (1/U - R_se)          (outer surface -> indoor air)
+h_c = 4 + 4 v (ISO 6946), eps = 0.90, R_se = 0.04 m2K/W,
+T_sky from the EPW horizontal infrared (Swinbank 0.0552 T^1.5 fallback),
+F_sky = 0.5 for walls (0.5 ground at outdoor air temperature), 1.0 for roofs,
+camera noise N(0, 0.3 K) per reading (synthetic data).
+```
+
+A defect has a higher K, so its surface sits closer to the indoor temperature. If the outdoor environment (air, sky and ground together) is warmer than indoors, heat flows in and the defect is a **cold spot**; if it is cooler (a winter night, or a roof radiating to a clear sky), heat flows out and the defect is a **warm spot**.
+
+**U from a scan** (`estimate_u_from_scan`, mirrored in `engine.ts`):
+
+| Method | Formula | Use |
+|---|---|---|
+| Conductance ratio (used) | K = q / (T_s - T_in) for each patch; K_def = K_spec x K_d / K_s; U = 1 / (1/K_def + R_se) | Exact under the model |
+| Flux ratio (textbook) | U_spec x q_defect / q_sound | Cross-check; reads strong defects 9-15% low on calm nights because the night outer-film resistance (~0.1 m2K/W) is larger than R_se |
+| Absolute | q_defect / (T_out - T_in) | Cross-check only; ignores sky radiation |
+
+The 1-sigma uncertainty from camera noise is propagated to U.
+
+**Flight warnings** (listed, never blocking): |T_in - T_out| < 10 K (ASTM C1060 / ISO 6781 guidance); wind > 4 m/s; less than 3 h after sunset on west, south and roof surfaces; rain >= 0.5 mm in the last 3 h or a surface below the dew point; contrast below 3 x camera noise (undetectable); and U uncertainty above +/-20% from camera noise (weak heat flow). Confidence is low with any of the last five, medium with only the first, high with none.
+
+**What Mumbai nights allow** (TMYx, 22:00-05:00; reference facade defect, sound U 1.0, defect U 2.5, indoor 24 C):
+
+| Month | Mean night T_out (C) | Mean contrast (K) | Wet | Hours good for a scan |
+|---|---|---|---|---|
+| Jan | 22.3 | 0.62 | 18% | 21% |
+| Feb | 23.6 | 0.55 | 33% | 9% |
+| Mar | 26.1 | 0.25 | 16% | 3% |
+| Apr | 27.9 | 0.15 | 10% | 0% |
+| May | 29.5 | 0.28 | 6% | 0% |
+| Jun | 28.7 | 0.27 | 79% | 0% |
+| Jul | 27.5 | 0.18 | 87% | 0% |
+| Aug | 27.4 | 0.19 | 84% | 0% |
+| Sep | 27.0 | 0.17 | 66% | 0% |
+| Oct | 27.1 | 0.17 | 28% | 0% |
+| Nov | 25.8 | 0.22 | 6% | 0% |
+| Dec | 23.3 | 0.5 | 10% | 13% |
+
+|T_in - T_out| never reaches 10 K on a Mumbai night with the building at 24 C, so every scan carries the small-dT warning. Contrast is below the 0.9 K detection limit most of the year, and the monsoon months are mostly wet. **Recommended scan window:** December to February, 00:00-05:00, wind <= 2 m/s, dry; raise the indoor setpoint to 26 C for the scan night to widen the indoor-outdoor difference; and average the defect and sound regions over many pixels and frames (0.1 K effective noise). In that window, with region averaging and a 26 C setpoint, the conductance-ratio U has a median error of about 9% (57% of synthetic defects within 10%); from a single 0.3 K reading on a random night it is unusable (median error over 70%).
+
+The pilot hotspots in `anomalies.ts` carry a scan from the recommended window (15 January, 02:00-03:00: 15.8 C outdoors, calm, sky -0.8 C, building at 24 C). They are warm spots, and a test checks that the readings reproduce each hotspot's U through the forward model. **Energy and money use U_measured and the weather file, so payback, capex and priority do not depend on the scan.**
+
+## 3. Retrofit decision rules
 
 Implemented in `joulescan_physics.py` and mirrored line for line in `engine.ts`.
 
@@ -133,7 +182,7 @@ Prices quoted per m2 are used as is. Others are converted to Rs per m2 of defect
 | per door set | 1 door set treats about 4 m2 of opening |
 | per metre, thermal bridge products | 3.3 m of slab edge per m2 of bridge band |
 
-## 3. Decisions (D0)
+## 4. Decisions (D0)
 
 | # | Decision | Value |
 |---|---|---|
@@ -147,7 +196,7 @@ Prices quoted per m2 are used as is. Others are converted to Rs per m2 of defect
 | 8 | Severity | Heat gain: High >= 6 kW, Medium 2.5-6, Low < 2.5 |
 | 9 | NPV | 5-year and lifetime (product life) |
 
-## 4. Assumptions and sources
+## 5. Assumptions and sources
 
 Generated from `ASSUMPTIONS` in `joulescan_physics.py` (also shown on the dashboard under "Assumptions & Sources").
 
@@ -176,24 +225,33 @@ Generated from `ASSUMPTIONS` in `joulescan_physics.py` (also shown on the dashbo
 | Catalog unit conversions | 2.3 m joint/m2, 12 m per cartridge, 4 m2 per door set, 3.3 m slab edge/m2 | Typical facade geometry (see constants) |
 | Recommended package | Fixes with payback <= 36 months | Energy-audit practice: recommend measures that pay back |
 | Uncertainty band | Savings +/- 20% | Weather-year variation (TMYx vs ISHRAE agree within ~10-20%), drone U-value error, real operating hours |
+| Drone scan energy balance | h_c (T_out - T_s) + eps sigma (F_sky T_sky^4 + F_gnd T_out^4 - T_s^4) = K (T_s - T_in), K = 1/(1/U - 0.04) | Steady-state outer-surface balance; R_se 0.04 m2K/W (ISO 6946); ground at outdoor air temperature |
+| Convection at scan | h_c = 4 + 4 v (EPW 10 m wind) | ISO 6946 Annex |
+| Surface emissivity | 0.90 | Typical building materials (ISO 6781 / ASTM C1060 practice) |
+| Sky temperature | (IR_horizontal / sigma)^0.25; fallback 0.0552 T_out^1.5 | EPW horizontal infrared; Swinbank (1963) |
+| View factors | Walls 0.5 sky / 0.5 ground; roofs 1.0 sky | Vertical / horizontal surface geometry |
+| Camera noise | N(0, 0.3 K); detectable if contrast >= 3 x 0.3 K | Radiometric drone camera (typical NETD and calibration drift) |
+| U from scan | Conductance-ratio method: K = q/(T_s - T_in) per patch, K_def = K_spec x K_d/K_s, U = 1/(1/K_def + 0.04); also flux ratio U_spec x q_d/q_s and absolute q/(T_out - T_in) as cross-checks | Sound-wall ratio method (comparative thermography); conductance form removes the night-film bias of the flux ratio |
+| Scan warnings | |T_in - T_out| < 10 K, wind > 4 m/s, < 3 h after sunset (W/S/roof), rain >= 0.5 mm in 3 h or condensation, contrast < 0.9 K, U uncertainty from camera noise > 20% (weak heat flow) | ASTM C1060 / ISO 6781 guidance; camera-noise propagation; warnings do not block results |
+| Scan conditions (synthetic) | Real Mumbai night hours 22:00-05:00 from the TMYx file | build_weather_summary.py -> weather_mumbai_night.json |
 | Other cities | Humidity and solar scaled from Mumbai | APPROXIMATE until each city's TMYx is summarised |
 
-## 5. What the ML is and is not
+## 6. What the ML is and is not
 
 - **Is:** surrogate models trained on synthetic data. A Random Forest classifier for priority, a Random Forest classifier for severity (both `class_weight="balanced"`) and a multi-output Gradient Boosting regressor for heat gain, kWh, Rs saved, payback, NPV and CO2. They exist so that, later, noisy real drone inputs can be screened quickly.
 - **Is not:** the source of truth. Payback, NPV, capex, the chosen product, priority and severity shown to users always come from the rules above, so the output cannot contradict itself. `predict()` returns ML outputs only under a separate `ml_estimates` key.
-- **Inputs (15):** Anomaly_Type, Orientation, Floor_Level, T_inside_BMS_C, T_ambient_C, T_surface_Drone_C, Delta_T_C, Defect_Area_m2, U_specified_W_m2K, U_measured_W_m2K, Chiller_COP, Annual_Cooling_Hrs, Grid_Tariff_INR_kWh, Humidity_Delta_g_kg, Solar_Irradiance_kWh_m2_yr. Delta_T_C, cooling hours, humidity and solar come from the weather file for the caller's `Schedule` (office / 24x7), setpoint and `City`; the drone temperatures describe the scan. If `U_measured` is not given, it is estimated from the drone temperatures with the same assumption used to generate the data (`T_surface - T_ambient = 1.2 x dU`).
+- **Inputs (19):** Anomaly_Type, Orientation, Floor_Level, T_inside_BMS_C, the drone scan (T_surface_defect_C, T_surface_sound_C, T_outside_scan_C, Wind_scan_m_s, T_sky_C, Hours_after_sunset), Delta_T_C, Defect_Area_m2, U_specified_W_m2K, U_measured_W_m2K, Chiller_COP, Annual_Cooling_Hrs, Grid_Tariff_INR_kWh, Humidity_Delta_g_kg, Solar_Irradiance_kWh_m2_yr. Delta_T_C, cooling hours, humidity and solar come from the weather file for the caller's `Schedule` (office / 24x7), setpoint and `City`. If `U_measured` is not given, it is estimated from the scan with `estimate_u_from_scan` (section 2) and the output reports the U source, its uncertainty, a confidence level and the flight warnings. If no scan is given, one is simulated from U_measured at the pilot scan night for the ML features.
 - **Evaluation:** 80/20 split stratified on priority, 5-fold CV. The report card prints accuracy **next to the majority-class baseline**, macro-F1, per-class precision/recall and CV macro-F1, so a model that always guesses the common class cannot look good.
 
 The synthetic data is balanced by defect class (286 rows each), not by priority. It models the target market: MSEDCL-area buildings in the Mumbai region (70%) and Pune (30%), on HT II (75%) or LT II(C) (25%) commercial tariffs. Priority labels follow the physics, and the data was not tuned to hit a payback target. With weather-file climate, system COP and the MSEDCL commercial tariff, window seals and air leaks pay back within a year in most offices and within months in 24x7 buildings. Cool roofs and solar film pay back in about 2-3 years in offices and within 2 years in hospitals, hotels and data centres. Wall insulation is long-payback everywhere.
 
-## 6. How to run
+## 7. How to run
 
 ### Python
 
 ```bash
 pip install -r requirements.txt
-python build_weather_summary.py file.epw   # only to regenerate the weather summary (EPW not committed)
+python build_weather_summary.py file.epw   # only to regenerate weather_mumbai.json and weather_mumbai_night.json (EPW not committed)
 python generate_training_data.py      # writes the training workbook, prints class and payback summary
 python joulescan_inference.py         # trains, prints the report card and a handover demo
 pytest                                # decision-rule tests incl. the worked example

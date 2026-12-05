@@ -25,9 +25,9 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
         <div class="thermal-crop-box">
           <div class="crop-header">
             <span class="crop-label">FLIR Radiometric Thermal Crop</span>
-            <span class="text-mono crop-temp" id="modalPeakTemp">Scan ΔT {a.deltaT}°C</span>
+            <span class="text-mono crop-temp" id="modalPeakTemp">{a.scanResult.spot === 'cold' ? 'Cold' : 'Warm'} spot · {a.scanResult.contrastK >= 0 ? '+' : ''}{a.scanResult.contrastK.toFixed(2)} K vs sound wall</span>
           </div>
-          <div class="crop-visual" id="modalCropVisual">
+          <div class={`crop-visual ${a.scanResult.spot === 'cold' ? 'is-cold' : ''}`} id="modalCropVisual">
             <!-- Dynamic SVG simulated thermal heatmap spot -->
             <div class="crop-crosshair"></div>
             <div class="crop-hotspot-glow"></div>
@@ -76,6 +76,23 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- Drone scan: U from the ratio method + flight-condition warnings -->
+      <div class="scan-box card-mobbin-soft">
+        <div class="physics-header">
+          <span class="badge-pill badge-low">DRONE SCAN</span>
+          <span class="badge-pill" id="modalScanConfidence">Confidence: {a.scanResult.confidence}</span>
+        </div>
+        <div class="scan-grid">
+          <div class="step-row"><span class="step-label">Defect / sound surface:</span><span class="text-mono" id="modalScanTemps">{a.scan.tSurfaceDefect.toFixed(2)} / {a.scan.tSurfaceSound.toFixed(2)} °C</span></div>
+          <div class="step-row"><span class="step-label">Conditions:</span><span class="text-mono" id="modalScanConditions">indoor {a.scan.tInside} °C, outdoor {a.scan.tOutside} °C, sky {a.scan.tSky} °C, wind {a.scan.windMs} m/s, {a.scan.hoursAfterSunset} h after sunset</span></div>
+          <div class="step-row"><span class="step-label">U from scan (ratio method):</span><strong class="text-mono" id="modalScanU">{a.scanResult.uEstimate !== null ? a.scanResult.uEstimate.toFixed(2) : '—'} ± {a.scanResult.uEstimateSigma !== null ? a.scanResult.uEstimateSigma.toFixed(2) : '—'} W/m²·K</strong></div>
+          <div class="step-row"><span class="step-label">Cross-checks (flux ratio / absolute):</span><span class="text-mono" id="modalScanCross">{a.scanResult.uRatio !== null ? a.scanResult.uRatio.toFixed(2) : '—'} / {a.scanResult.uAbsolute !== null ? a.scanResult.uAbsolute.toFixed(2) : '—'} W/m²·K</span></div>
+        </div>
+        <ul class="scan-warnings" id="modalScanWarnings">
+          {a.scanResult.warnings.map(w => <li>{w.message}</li>)}
+        </ul>
       </div>
 
       <!-- Matched Indian Retrofit Product from 38-Product Database -->
@@ -356,6 +373,13 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
   }
 
   .spec-card--wide { grid-column: 1 / -1; }
+  .scan-box { margin: 16px 0; padding: 14px 16px; }
+  .scan-grid { display: grid; gap: 6px; margin-top: 10px; font-size: 12.5px; }
+  .scan-grid .text-mono { text-align: right; }
+  .scan-grid .step-row { gap: 12px; }
+  .scan-warnings { margin: 10px 0 0; padding-left: 18px; font-size: 12px; color: #b45309; }
+  .scan-warnings:empty { display: none; }
+  .crop-visual.is-cold .crop-hotspot-glow { filter: hue-rotate(190deg) saturate(1.4); }
 
   .spec-name {
     font-size: 11px;
@@ -412,7 +436,18 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
     const c = anom.chosen;
     set('modalCode', anom.code);
     set('modalTitle', anom.title);
-    set('modalPeakTemp', `Scan ΔT ${anom.deltaT}°C`);
+    const sr = anom.scanResult;
+    const sc = anom.scan;
+    const f2 = (v: number | null) => (v === null ? '—' : v.toFixed(2));
+    set('modalPeakTemp', `${sr.spot === 'cold' ? 'Cold' : 'Warm'} spot · ${sr.contrastK >= 0 ? '+' : ''}${sr.contrastK.toFixed(2)} K vs sound wall`);
+    document.getElementById('modalCropVisual')?.classList.toggle('is-cold', sr.spot === 'cold');
+    set('modalScanConfidence', `Confidence: ${sr.confidence}`);
+    set('modalScanTemps', `${sc.tSurfaceDefect.toFixed(2)} / ${sc.tSurfaceSound.toFixed(2)} °C`);
+    set('modalScanConditions', `indoor ${sc.tInside} °C, outdoor ${sc.tOutside} °C, sky ${sc.tSky} °C, wind ${sc.windMs} m/s, ${sc.hoursAfterSunset} h after sunset`);
+    set('modalScanU', `${f2(sr.uEstimate)} ± ${f2(sr.uEstimateSigma)} W/m²·K`);
+    set('modalScanCross', `${f2(sr.uRatio)} / ${f2(sr.uAbsolute)} W/m²·K`);
+    const wl = document.getElementById('modalScanWarnings');
+    if (wl) wl.innerHTML = sr.warnings.map(w => `<li>${esc(w.message)}</li>`).join('');
     set('modalGps', `${anom.gps.lat.toFixed(4)}°N, ${anom.gps.lng.toFixed(4)}°E (Elev: ${anom.gps.elevationM}m)`);
     set('modalOrientation', `${anom.facadeOrientation} Façade (${anom.floorLevel})`);
     set('modalArea', `${anom.areaM2.toFixed(1)} m²`);
