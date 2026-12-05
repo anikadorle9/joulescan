@@ -8,7 +8,7 @@
 4. A retrofit engine prices every matching Indian retrofit product and picks the one with the shortest payback.
 5. A dashboard shows a 3D thermal twin, the priced defect list and the building retrofit plan.
 
-Live dashboard: https://joulescan-dashboard.pages.dev/
+Live dashboard: https://joulescan-app.pages.dev/ (Cloudflare Pages, deployed from this repository's `main` branch)
 
 ## What is real and what is synthetic
 
