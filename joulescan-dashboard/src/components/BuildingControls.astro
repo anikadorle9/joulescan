@@ -1,7 +1,7 @@
 ---
 // BuildingControls.astro - Inputs / outputs panel. Inputs write to the shared
 // store (utils/state.ts); outputs read calculateEngine() results only.
-import { INITIAL_RESULTS as R, DEFAULT_BUILDING_PARAMS as P, CLIMATES, SCHEDULE_LABELS, WEATHER_SOURCE, PACKAGE_MAX_MONTHS, lakhs, formatMonths } from '../utils/engine';
+import { INITIAL_RESULTS as R, DEFAULT_BUILDING_PARAMS as P, CLIMATES, TARIFFS, SCHEDULE_LABELS, WEATHER_SOURCE, PACKAGE_MAX_MONTHS, lakhs, formatMonths } from '../utils/engine';
 const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 ---
 <section class="controls-panel card-mobbin">
@@ -81,6 +81,15 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
       <!-- Financials -->
       <div class="input-group">
         <div class="group-tag">Tariffs &amp; Finance</div>
+
+        <div class="field-item">
+          <label for="selectUtility" class="solo-label">Utility &amp; Tariff Category</label>
+          <select id="selectUtility" class="select-control">
+            {Object.entries(TARIFFS).map(([k, t]) => <option value={k} selected={k === P.utility}>{t.label} · ₹{t.rate.toFixed(2)}</option>)}
+            <option value="custom">Custom (slider)</option>
+          </select>
+          <div class="out-formula" id="tariffSource">{TARIFFS[P.utility].source}. FAC and duty not added (conservative).</div>
+        </div>
 
         <div class="field-item">
           <div class="label-row">
@@ -376,7 +385,7 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 </style>
 
 <script>
-  import { lakhs, formatMonths, CLIMATES, PACKAGE_MAX_MONTHS, type BuildingParams, type Schedule } from '../utils/engine';
+  import { lakhs, formatMonths, CLIMATES, TARIFFS, PACKAGE_MAX_MONTHS, type BuildingParams, type Schedule } from '../utils/engine';
   import { onEngineUpdate, setParams, resetParams } from '../utils/state';
   import { loadAIPredictions } from '../utils/aiLoader';
 
@@ -402,9 +411,15 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
   for (const s of SLIDERS) {
     document.getElementById(s.input)?.addEventListener('input', (e) => {
       const v = parseFloat((e.target as HTMLInputElement).value);
-      setParams({ [s.key]: s.toParam(v) } as Partial<BuildingParams>);
+      const extra = s.key === 'electricityTariff' ? { utility: 'custom' } : {};
+      setParams({ [s.key]: s.toParam(v), ...extra } as Partial<BuildingParams>);
     });
   }
+  document.getElementById('selectUtility')?.addEventListener('change', (e) => {
+    const key = (e.target as HTMLSelectElement).value;
+    const t = TARIFFS[key];
+    setParams(t ? { utility: key, electricityTariff: t.rate } : { utility: 'custom' });
+  });
   document.getElementById('selectGlazing')?.addEventListener('change', (e) => {
     setParams({ glazingType: (e.target as HTMLSelectElement).value });
   });
@@ -419,6 +434,8 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
     resetParams();
     const sel = document.getElementById('selectGlazing') as HTMLSelectElement | null;
     if (sel) sel.value = 'dgu';
+    const bsel = document.getElementById('buildingSelect') as HTMLSelectElement | null;
+    if (bsel) bsel.value = 'navimumbai';
   });
 
   onEngineUpdate(({ params, results: r }) => {
@@ -436,6 +453,11 @@ const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
         Math.abs(c.humidityScale - params.humidityScale) < 1e-9 && Math.abs(c.solarScale - params.solarScale) < 1e-9);
       climateSel.value = match ? match[0] : 'custom';
     }
+    const utilSel = document.getElementById('selectUtility') as HTMLSelectElement | null;
+    if (utilSel) utilSel.value = TARIFFS[params.utility] ? params.utility : 'custom';
+    set('tariffSource', TARIFFS[params.utility]
+      ? `${TARIFFS[params.utility].source}. FAC and duty not added (conservative).`
+      : 'Custom tariff set with the slider.');
     const schedSel = document.getElementById('selectSchedule') as HTMLSelectElement | null;
     if (schedSel) schedSel.value = params.schedule;
     set('outPackageNote', `${r.packageCount} of ${r.plan.length} fixes, payback ≤ ${PACKAGE_MAX_MONTHS} months. All ${r.allTotals.count}: ₹${lakhs(r.allTotals.capex)}L, ${formatMonths(r.allTotals.paybackMonths)} months.`);

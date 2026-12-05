@@ -406,7 +406,7 @@ class JouleScanPredictor:
             "U_measured_W_m2K": u_meas,
             "Chiller_COP": float(get(["Chiller_COP", "cop"], 2.8)),
             "Annual_Cooling_Hrs": clim.cooling_hours,
-            "Grid_Tariff_INR_kWh": float(get(["Grid_Tariff_INR_kWh", "tariff"], 13.5)),
+            "Grid_Tariff_INR_kWh": float(get(["Grid_Tariff_INR_kWh", "tariff"], jp.TARIFFS[jp.DEFAULT_UTILITY]["rate"])),
             "Humidity_Delta_g_kg": clim.humidity_delta,
             "Solar_Irradiance_kWh_m2_yr": clim.solar_irradiance,
             "_city": city,
@@ -570,11 +570,11 @@ HANDOVER_SCENARIOS = [
             "U_measured_W_m2K": 4.0,
             "Chiller_COP": 2.8,
             "Schedule": "24x7",
-            "Grid_Tariff_INR_kWh": 13.5,
+            "Grid_Tariff_INR_kWh": 14.53,
         },
     },
     {
-        "Scenario_Name": "Scenario 2: North window seal (IT office, Mumbai weather)",
+        "Scenario_Name": "Scenario 2: North window seal (Navi Mumbai IT office)",
         "Input": {
             "Anomaly_Type": "Window Seal",
             "Orientation": "North",
@@ -587,7 +587,7 @@ HANDOVER_SCENARIOS = [
             "U_measured_W_m2K": 4.5,
             "Chiller_COP": 2.8,
             "Schedule": "office",
-            "Grid_Tariff_INR_kWh": 13.5,
+            "Grid_Tariff_INR_kWh": 14.53,
         },
     },
     {
@@ -603,12 +603,12 @@ HANDOVER_SCENARIOS = [
             "U_specified_W_m2K": 0.6,
             "Chiller_COP": 2.8,
             "Schedule": "office",
-            "Grid_Tariff_INR_kWh": 13.5,
+            "Grid_Tariff_INR_kWh": 14.53,
             "City": "Bengaluru",
         },
     },
     {
-        "Scenario_Name": "Scenario 4: West glazing, solar film (Chennai hotel)",
+        "Scenario_Name": "Scenario 4: West glazing, solar film (Pune hotel)",
         "Input": {
             "Anomaly_Type": "Glazing Degradation",
             "Orientation": "West",
@@ -621,8 +621,8 @@ HANDOVER_SCENARIOS = [
             "U_measured_W_m2K": 3.3,
             "Chiller_COP": 2.8,
             "Schedule": "24x7",
-            "Grid_Tariff_INR_kWh": 13.5,
-            "City": "Chennai",
+            "Grid_Tariff_INR_kWh": 14.53,
+            "City": "Pune",
         },
     },
 ]

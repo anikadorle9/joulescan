@@ -52,17 +52,21 @@ import Footer from '../components/Footer.astro';
     <!-- Page-level shortcuts. All parameter state lives in utils/state.ts. -->
     <script>
       import { setParams } from '../utils/state';
+      import { CLIMATES, TARIFFS, type BuildingParams } from '../utils/engine';
 
       // Building selector presets (Header)
-      const PRESETS: Record<string, { facadeAreaSqFt: number; schedule: 'office' | '24x7'; electricityTariff: number }> = {
-        mindspace: { facadeAreaSqFt: 80000, schedule: 'office', electricityTariff: 13.5 },
-        wework:    { facadeAreaSqFt: 45000, schedule: 'office', electricityTariff: 13.5 },
-        raheja:    { facadeAreaSqFt: 95000, schedule: 'office', electricityTariff: 13.5 },
-        iitb:      { facadeAreaSqFt: 60000, schedule: 'office', electricityTariff: 13.5 },
+      // Same pilot scan; the preset changes schedule, utility tariff and climate.
+      const city = (c: string) => ({ humidityScale: CLIMATES[c].humidityScale, solarScale: CLIMATES[c].solarScale });
+      const tariff = (k: string) => ({ utility: k, electricityTariff: TARIFFS[k].rate });
+      const PRESETS: Record<string, Partial<BuildingParams>> = {
+        navimumbai: { schedule: 'office', ...tariff('msedcl_ht2'), ...city('Mumbai') },
+        hospital:   { schedule: '24x7', ...tariff('msedcl_ht2'), ...city('Mumbai') },
+        pune:       { schedule: 'office', ...tariff('msedcl_ht2'), ...city('Pune') },
+        mumbaicity: { schedule: 'office', ...tariff('aeml_ht2'), ...city('Mumbai') },
       };
       document.getElementById('buildingSelect')?.addEventListener('change', (e) => {
         const val = (e.target as HTMLSelectElement).value;
-        setParams(PRESETS[val] ?? PRESETS.iitb);
+        setParams(PRESETS[val] ?? PRESETS.navimumbai);
       });
 
       // Quick sensitivity opener
