@@ -5,6 +5,10 @@ Single source of truth for JouleScan physics, finance and retrofit decisions.
 
 Everything numeric that a user sees (heat gain, kWh, Rs, payback, NPV, CO2, the
 chosen product, priority and severity) is computed here with explicit rules.
+Loads counted: conduction through the defect (dU x A x dT), the latent
+(humidity) load of air leaks, and the solar gain a film or cool-roof coating
+keeps out.
+
 The ML models in joulescan_inference.py are surrogates trained on synthetic
 data; they never override these numbers.
 
@@ -84,6 +88,65 @@ LINEAR_M_PER_M2_BY_CLASS = {
 }
 
 # ------------------------------------------------------------------------------
+# Solar gain (glazing film / glass and cool-roof coatings)
+# ------------------------------------------------------------------------------
+# Approximate annual solar radiation incident on each surface, kWh/m2/yr, for
+# Mumbai (19 N; global horizontal ~1,950 kWh/m2/yr). Other climates scale
+# this with solar_scale. Values to calibrate with city TMY data.
+SOLAR_IRRADIANCE_KWH_M2_YR = {
+    "North": 450.0,
+    "East": 950.0,
+    "South": 1050.0,
+    "West": 950.0,
+    "Roof": 1950.0,      # horizontal
+    "Entrance": 850.0,   # facade average
+}
+SOLAR_IRRADIANCE_DEFAULT = 850.0   # unknown orientation: facade average
+# Sun-hours in a year. Solar gain only costs money while the building is
+# cooled, so the share of a year's sun that counts is
+# min(1, cooling_hours / DAYLIGHT_HOURS) (cooling hours assumed to fall in
+# daylight first, true for offices).
+DAYLIGHT_HOURS = 4380.0
+# ASHRAE summer exterior surface film coefficient, W/m2K. A roof that absorbs
+# a fraction alpha of irradiance I runs alpha x I / h_o hotter (sol-air), so a
+# coating that lowers alpha by d_alpha cuts heat through the roof by
+# U x d_alpha x I / h_o.
+EXTERIOR_FILM_COEFF = 17.0
+# How each product's catalog `shgcImprovement` is read, by defect class:
+#   'shgc'        glass: drop in solar heat gain coefficient
+#   'absorptance' cool roof: drop in solar absorptance
+SOLAR_MODE_BY_CLASS = {
+    "Glazing Degradation": "shgc",
+    "Uninsulated Roof": "absorptance",
+}
+
+# ------------------------------------------------------------------------------
+# Latent (humidity) load of air leaks
+# ------------------------------------------------------------------------------
+# ASHRAE air-load factors per L/s of outdoor air: sensible 1.23 W/K,
+# latent 3.01 W per g/kg of humidity-ratio difference. A leak whose sensible
+# conductance is dU x A (W/K) carries dU x A / 1.23 L/s of air, which also
+# brings in latent heat = dU x A x (3.01 / 1.23) x dW.
+AIR_SENSIBLE_FACTOR = 1.23
+AIR_LATENT_FACTOR = 3.01
+LATENT_CLASSES = ("Air Infiltration", "Window Seal")
+# Outdoor minus indoor humidity ratio, g/kg, averaged over cooling hours.
+# Mumbai default: outdoor ~17.5 g/kg vs ~9.5 g/kg at 24 C / 50% RH.
+DEFAULT_HUMIDITY_DELTA = 8.0
+
+# City climate presets: (humidity delta g/kg, solar scale vs Mumbai)
+CLIMATES = {
+    "Mumbai": (8.0, 1.00),
+    "Chennai": (8.5, 1.05),
+    "Kolkata": (8.0, 0.95),
+    "Delhi NCR": (5.0, 0.97),
+    "Ahmedabad": (4.5, 1.05),
+    "Pune": (4.5, 1.00),
+    "Hyderabad": (4.0, 1.05),
+    "Bengaluru": (3.0, 1.00),
+}
+
+# ------------------------------------------------------------------------------
 # Repository paths
 # ------------------------------------------------------------------------------
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -100,6 +163,40 @@ ENGINE_TS = os.path.join(DASHBOARD_SRC, "utils", "engine.ts")
 def heat_gain_kw(delta_u: float, area_m2: float, delta_t: float) -> float:
     """Q = dU x Area x dT / 1000  (kW of extra heat)."""
     return delta_u * area_m2 * delta_t / 1000.0
+
+
+def latent_heat_gain_kw(delta_u: float, area_m2: float, humidity_delta: float) -> float:
+    """Latent load of the air a leak lets in: dU x A x (3.01/1.23) x dW / 1000 (kW)."""
+    return delta_u * area_m2 * (AIR_LATENT_FACTOR / AIR_SENSIBLE_FACTOR) * max(0.0, humidity_delta) / 1000.0
+
+
+def solar_irradiance(orientation: str, solar_scale: float = 1.0) -> float:
+    """Annual irradiance on the surface, kWh/m2/yr."""
+    return SOLAR_IRRADIANCE_KWH_M2_YR.get(orientation, SOLAR_IRRADIANCE_DEFAULT) * solar_scale
+
+
+def solar_fraction(cooling_hours: float) -> float:
+    """Share of the year's sun that falls in cooled hours."""
+    return min(1.0, cooling_hours / DAYLIGHT_HOURS)
+
+
+def solar_heat_saved_kwh(
+    mode: Optional[str], improvement: float, area_m2: float, irradiance: float,
+    cooling_hours: float, u_roof: float,
+) -> float:
+    """
+    Annual heat (kWh thermal) a solar-control product keeps out.
+      glass:      A x I x f x dSHGC
+      cool roof:  A x I x f x d_alpha x U / h_o
+    """
+    if mode is None or improvement <= 0:
+        return 0.0
+    base = area_m2 * irradiance * solar_fraction(cooling_hours) * improvement
+    if mode == "shgc":
+        return base
+    if mode == "absorptance":
+        return base * u_roof / EXTERIOR_FILM_COEFF
+    raise ValueError(f"Unknown solar mode {mode!r}")
 
 
 def annual_kwh(q_kw: float, cooling_hours: float, cop: float) -> float:
@@ -211,6 +308,7 @@ class Product:
     cost_per_m2: float            # material + labour, Rs per m2 of defect (before overhead)
     achievable_u_reduction: float  # averageUValueDelta
     expected_life_years: int
+    solar_improvement: float = 0.0  # shgcImprovement: dSHGC (glass) or d_alpha (cool roof)
 
 
 def product_cost_per_m2(material_text: str, labour_text: str, defect_class: str) -> float:
@@ -353,6 +451,7 @@ def load_catalog(path: str = RETROFITS_TS) -> List[Product]:
                 cost_per_m2=product_cost_per_m2(p["materialCostPerUnit"], p["laborCostPerUnit"], cls),
                 achievable_u_reduction=float(p["averageUValueDelta"]),
                 expected_life_years=int(p["expectedLifeYears"]),
+                solar_improvement=float(p.get("shgcImprovement", 0.0)),
             )
         )
     return products
@@ -386,6 +485,8 @@ class Defect:
     orientation: str = ""
     floor: Any = None
     id: str = ""
+    humidity_delta: float = DEFAULT_HUMIDITY_DELTA  # g/kg, outdoor - indoor
+    solar_scale: float = 1.0                         # city irradiance vs Mumbai
 
     def validate(self) -> None:
         if self.defect_type not in DEFECT_CLASSES:
@@ -398,11 +499,13 @@ class Defect:
 class DefectQuantification:
     """C2: the leak itself, before any product."""
     delta_u: float
-    heat_gain_kw: float
+    heat_gain_kw: float            # sensible + latent
     annual_kwh_waste: float
     annual_inr_waste: float
     co2_waste_t: float
     severity: str
+    sensible_kw: float = 0.0
+    latent_kw: float = 0.0
 
 
 @dataclass
@@ -414,7 +517,9 @@ class ProductEvaluation:
     category: str
     cost_per_m2: float
     u_post: float
-    q_saved_kw: float
+    q_saved_kw: float              # conduction (sensible), average over cooling hours
+    latent_saved_kw: float         # humidity load of leaks, average over cooling hours
+    solar_heat_saved_kwh: float    # thermal kWh/yr of sun kept out
     kwh_saved: float
     inr_saved: float
     capex: float
@@ -447,9 +552,13 @@ def quantify_defect(d: Defect) -> DefectQuantification:
     """C2 (Step 1): Q, kWh, Rs, CO2 of the leak and its severity."""
     d.validate()
     du = d.u_measured - d.u_specified
-    q = heat_gain_kw(du, d.area_m2, d.delta_t)
+    sensible = heat_gain_kw(du, d.area_m2, d.delta_t)
+    latent = latent_heat_gain_kw(du, d.area_m2, d.humidity_delta) if d.defect_type in LATENT_CLASSES else 0.0
+    q = sensible + latent
     kwh = annual_kwh(q, d.cooling_hours, d.cop)
     return DefectQuantification(
+        sensible_kw=sensible,
+        latent_kw=latent,
         delta_u=du,
         heat_gain_kw=q,
         annual_kwh_waste=kwh,
@@ -468,8 +577,16 @@ def evaluate_product(
 ) -> ProductEvaluation:
     """C3 for a single product."""
     u_post = max(POST_U_FLOOR_FRACTION * d.u_specified, d.u_measured - p.achievable_u_reduction)
-    q_saved = max(0.0, heat_gain_kw(d.u_measured - u_post, d.area_m2, d.delta_t))
-    kwh_saved = annual_kwh(q_saved, d.cooling_hours, d.cop)
+    du_saved = max(0.0, d.u_measured - u_post)
+    q_saved = heat_gain_kw(du_saved, d.area_m2, d.delta_t)
+    latent_saved = (
+        latent_heat_gain_kw(du_saved, d.area_m2, d.humidity_delta) if d.defect_type in LATENT_CLASSES else 0.0
+    )
+    solar_saved = solar_heat_saved_kwh(
+        SOLAR_MODE_BY_CLASS.get(d.defect_type), p.solar_improvement, d.area_m2,
+        solar_irradiance(d.orientation, d.solar_scale), d.cooling_hours, u_post,
+    )
+    kwh_saved = annual_kwh(q_saved + latent_saved, d.cooling_hours, d.cop) + solar_saved / d.cop
     inr_saved = annual_inr(kwh_saved, d.tariff)
     capex = p.cost_per_m2 * d.area_m2 * (1 + access_overhead)
     npv_life = npv(capex, inr_saved, p.expected_life_years, escalation, discount)
@@ -481,6 +598,8 @@ def evaluate_product(
         cost_per_m2=p.cost_per_m2,
         u_post=u_post,
         q_saved_kw=q_saved,
+        latent_saved_kw=latent_saved,
+        solar_heat_saved_kwh=solar_saved,
         kwh_saved=kwh_saved,
         inr_saved=inr_saved,
         capex=capex,
@@ -547,6 +666,8 @@ def decision_to_dict(dec: RetrofitDecision) -> Dict[str, Any]:
         "area_m2": dec.defect.area_m2,
         "delta_u": q.delta_u,
         "heat_gain_kw": q.heat_gain_kw,
+        "sensible_kw": q.sensible_kw,
+        "latent_kw": q.latent_kw,
         "annual_kwh_waste": q.annual_kwh_waste,
         "annual_inr_waste": q.annual_inr_waste,
         "co2_waste_t": q.co2_waste_t,
@@ -642,6 +763,8 @@ def hotspot_to_defect(h: Dict[str, Any], building: Dict[str, Any]) -> Defect:
         tariff=float(building["electricityTariff"]),
         orientation=h.get("facadeOrientation", ""),
         floor=h.get("floorLevel"),
+        humidity_delta=float(building.get("humidityDelta", DEFAULT_HUMIDITY_DELTA)),
+        solar_scale=float(building.get("solarScale", 1.0)),
     )
 
 

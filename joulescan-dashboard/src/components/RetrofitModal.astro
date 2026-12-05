@@ -2,7 +2,7 @@
 // RetrofitModal.astro - Hotspot deep-dive: physics arithmetic, the chosen
 // product (shortest payback with lifetime NPV > 0) and every ranked alternative.
 // Values come from the shared engine state (utils/state.ts).
-import { INITIAL_ANOMALIES } from '../utils/engine';
+import { INITIAL_ANOMALIES, DEFAULT_BUILDING_PARAMS, savingsBreakdownText } from '../utils/engine';
 const a = INITIAL_ANOMALIES[0];
 const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 ---
@@ -67,8 +67,8 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
             </div>
             <div class="step-divider"></div>
             <div class="step-row highlight-step">
-              <span class="step-label">Excess Sensible Heat Gain (Q):</span>
-              <strong class="text-mono" style="color: #0066ff; font-size: 16px;" id="modalHeatGain">{a.heatGainKw.toFixed(3)} kW</strong>
+              <span class="step-label">Excess Heat Gain (Q):</span>
+              <strong class="text-mono" style="color: #0066ff; font-size: 16px;" id="modalHeatGain">{a.heatGainKw.toFixed(3)} kW{a.latentKw > 0 ? ` (incl. humid air ${a.latentKw.toFixed(2)} kW)` : ''}</strong>
             </div>
             <div class="step-row">
               <span class="step-label">Annual Rupee Energy Waste:</span>
@@ -124,6 +124,10 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
           <div class="spec-card">
             <span class="spec-name">Energy Saved</span>
             <strong class="text-mono" id="modalKwhSaved">{Math.round(a.chosen.kwhSaved).toLocaleString('en-IN')} kWh/yr</strong>
+          </div>
+          <div class="spec-card spec-card--wide">
+            <span class="spec-name">Where the saving comes from</span>
+            <strong class="text-mono" id="modalBreakdown">{savingsBreakdownText(a.chosen, DEFAULT_BUILDING_PARAMS.coolingHours, DEFAULT_BUILDING_PARAMS.chillerCop)}</strong>
           </div>
           <div class="spec-card">
             <span class="spec-name">Scope 2 CO₂ Reduction</span>
@@ -351,6 +355,8 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
     gap: 2px;
   }
 
+  .spec-card--wide { grid-column: 1 / -1; }
+
   .spec-name {
     font-size: 11px;
     color: var(--color-text-muted);
@@ -393,7 +399,7 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 </style>
 
 <script>
-  import { formatMonths, type Anomaly } from '../utils/engine';
+  import { formatMonths, savingsBreakdownText, type Anomaly } from '../utils/engine';
   import { findAnomaly, onEngineUpdate, getState } from '../utils/state';
   import { esc } from '../utils/render';
 
@@ -415,7 +421,9 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
     set('modalUdeg', `${anom.degradedU} W/m²·K`);
     set('modalDeltaU', `${anom.deltaU.toFixed(2)} W/m²·K`);
     set('modalDeltaT', `${anom.deltaT}°C`);
-    set('modalHeatGain', `${anom.heatGainKw.toFixed(3)} kW (${Math.round(anom.heatGainKw * 1000).toLocaleString('en-IN')} W)`);
+    set('modalHeatGain', anom.latentKw > 0
+      ? `${anom.heatGainKw.toFixed(3)} kW (heat leak ${anom.sensibleKw.toFixed(2)} + humid air ${anom.latentKw.toFixed(2)})`
+      : `${anom.heatGainKw.toFixed(3)} kW (${Math.round(anom.heatGainKw * 1000).toLocaleString('en-IN')} W)`);
     set('modalAnnualLoss', `${inr(anom.annualWasteInr)} / yr (${Math.round(anom.annualWasteKwh).toLocaleString('en-IN')} kWh)`);
     set('modalRankBadge', anom.notEconomic ? 'NOT ECONOMIC · SHORTEST PAYBACK SHOWN' : 'SHORTEST PAYBACK');
     set('modalPriority', anom.priority);
@@ -432,6 +440,8 @@ const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
     set('modalLife', `${c.lifeYears} Years`);
     set('modalKwhSaved', `${Math.round(c.kwhSaved).toLocaleString('en-IN')} kWh/yr`);
     set('modalCo2', `${c.co2SavedT.toFixed(2)} t CO₂e/yr`);
+    const { coolingHours, chillerCop } = getState().params;
+    set('modalBreakdown', savingsBreakdownText(c, coolingHours, chillerCop));
     const tbody = document.getElementById('modalAltTbody');
     if (tbody) {
       tbody.innerHTML = anom.alternatives.map((e, i) => `

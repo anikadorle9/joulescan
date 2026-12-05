@@ -6,8 +6,11 @@
  *
  *   dT  = T_surface - T_inside                      (°C)
  *   dU  = U_measured - U_specified                  (W/m²K)
- *   Q   = dU × Area × dT / 1000                     (kW)
+ *   Q   = dU × Area × dT / 1000                     (kW, sensible)
+ *   Q_latent = dU × Area × (3.01/1.23) × dW / 1000  (kW, air leaks only)
  *   kWh = Q × cooling_hours / COP
+ *   Solar saved (kWh thermal/yr): glass A × I × f × dSHGC,
+ *     cool roof A × I × f × d_alpha × U / 17, f = min(1, hours / 4380)
  *   Rs  = kWh × tariff,  CO2 = kWh × 0.72 / 1000    (t/yr)
  *
  * Retrofit decision (Part C of JOULESCAN_CONTEXT_AND_FIXES.md):
@@ -40,6 +43,41 @@ export const JOINT_M_PER_CARTRIDGE = 12;    // one 600 ml cartridge ≈ 12 m of 
 export const M2_PER_DOOR_SET = 4;           // one door set ≈ 4 m² of opening
 export const SLAB_EDGE_M_PER_M2 = 3.3;      // slab-edge thermal bridge metres per m²
 
+// Solar gain (see joulescan_physics.py). Annual irradiance, kWh/m²/yr, Mumbai.
+export const SOLAR_IRRADIANCE_KWH_M2_YR: Record<string, number> = {
+  North: 450,
+  East: 950,
+  South: 1050,
+  West: 950,
+  Roof: 1950,
+  Entrance: 850,
+};
+export const SOLAR_IRRADIANCE_DEFAULT = 850;
+export const DAYLIGHT_HOURS = 4380;         // sun-hours per year
+export const EXTERIOR_FILM_COEFF = 17;      // W/m²K, ASHRAE summer h_o
+export const SOLAR_MODE_BY_CLASS: Record<string, 'shgc' | 'absorptance'> = {
+  'Glazing Degradation': 'shgc',
+  'Uninsulated Roof': 'absorptance',
+};
+
+// Latent (humidity) load of air leaks
+export const AIR_SENSIBLE_FACTOR = 1.23;    // W per L/s per K
+export const AIR_LATENT_FACTOR = 3.01;      // W per L/s per g/kg
+export const LATENT_CLASSES = ['Air Infiltration', 'Window Seal'];
+export const DEFAULT_HUMIDITY_DELTA = 8;    // g/kg, Mumbai
+
+/** City presets: humidity delta (g/kg) and solar scale vs Mumbai. */
+export const CLIMATES: Record<string, { humidityDelta: number; solarScale: number }> = {
+  'Mumbai': { humidityDelta: 8.0, solarScale: 1.0 },
+  'Chennai': { humidityDelta: 8.5, solarScale: 1.05 },
+  'Kolkata': { humidityDelta: 8.0, solarScale: 0.95 },
+  'Delhi NCR': { humidityDelta: 5.0, solarScale: 0.97 },
+  'Ahmedabad': { humidityDelta: 4.5, solarScale: 1.05 },
+  'Pune': { humidityDelta: 4.5, solarScale: 1.0 },
+  'Hyderabad': { humidityDelta: 4.0, solarScale: 1.05 },
+  'Bengaluru': { humidityDelta: 3.0, solarScale: 1.0 },
+};
+
 export const DEFECT_CLASSES = [
   'Window Seal',
   'Thermal Bridge',
@@ -65,6 +103,8 @@ export interface BuildingParams {
   tariffEscalationRate: number; // per year
   discountRate: number;         // per year
   accessOverhead: number;       // on material + labour
+  humidityDelta: number;        // g/kg, outdoor - indoor over cooling hours
+  solarScale: number;           // city irradiance vs Mumbai
   budgetInr: number | null;     // optional plan budget
 }
 
@@ -80,11 +120,29 @@ export const DEFAULT_BUILDING_PARAMS: BuildingParams = {
   tariffEscalationRate: 0.05,
   discountRate: 0.08,
   accessOverhead: 0.25,
+  humidityDelta: 8.0,
+  solarScale: 1.0,
   budgetInr: null
 };
 
 // ── Core physics ─────────────────────────────────────────────────────────────
 export const heatGainKw = (dU: number, area: number, dT: number) => (dU * area * dT) / 1000;
+export const latentHeatGainKw = (dU: number, area: number, dW: number) =>
+  (dU * area * (AIR_LATENT_FACTOR / AIR_SENSIBLE_FACTOR) * Math.max(0, dW)) / 1000;
+export const solarIrradiance = (orientation: string, scale: number) =>
+  (SOLAR_IRRADIANCE_KWH_M2_YR[orientation] ?? SOLAR_IRRADIANCE_DEFAULT) * scale;
+export const solarFraction = (hours: number) => Math.min(1, hours / DAYLIGHT_HOURS);
+
+/** Annual heat (kWh thermal) a solar-control product keeps out. */
+export function solarHeatSavedKwh(
+  mode: 'shgc' | 'absorptance' | undefined, improvement: number, area: number,
+  irradiance: number, hours: number, uRoof: number
+): number {
+  if (mode === undefined || improvement <= 0) return 0;
+  const base = area * irradiance * solarFraction(hours) * improvement;
+  return mode === 'shgc' ? base : (base * uRoof) / EXTERIOR_FILM_COEFF;
+}
+
 export const annualKwh = (qKw: number, hours: number, cop: number) => (qKw * hours) / cop;
 export const co2Tonnes = (kwh: number) => (kwh * GRID_EMISSION_FACTOR) / 1000;
 export const paybackMonths = (capex: number, savings: number) =>
@@ -157,6 +215,9 @@ export interface DefectInput {
   coolingHours: number;
   cop: number;
   tariff: number;
+  orientation: string;
+  humidityDelta: number;
+  solarScale: number;
 }
 
 export interface ProductEvaluation {
@@ -166,7 +227,9 @@ export interface ProductEvaluation {
   category: string;
   costPerM2: number;
   uPost: number;
-  qSavedKw: number;
+  qSavedKw: number;          // conduction (sensible)
+  latentSavedKw: number;     // humidity load of leaks
+  solarHeatSavedKwh: number; // thermal kWh/yr of sun kept out
   kwhSaved: number;
   inrSaved: number;
   capex: number;
@@ -181,7 +244,9 @@ export interface ProductEvaluation {
 export interface Anomaly extends AnomalyInput {
   // C2: the leak
   deltaU: number;
-  heatGainKw: number;
+  heatGainKw: number;        // sensible + latent
+  sensibleKw: number;
+  latentKw: number;
   annualWasteKwh: number;
   annualWasteInr: number;
   co2WasteT: number;
@@ -257,8 +322,15 @@ export function evaluateProduct(
   d: DefectInput, p: RetrofitProduct, accessOverhead: number, esc: number, disc: number
 ): ProductEvaluation {
   const uPost = Math.max(POST_U_FLOOR_FRACTION * d.uSpecified, d.uMeasured - p.averageUValueDelta);
-  const qSaved = Math.max(0, heatGainKw(d.uMeasured - uPost, d.areaM2, d.deltaT));
-  const kwhSaved = annualKwh(qSaved, d.coolingHours, d.cop);
+  const duSaved = Math.max(0, d.uMeasured - uPost);
+  const qSaved = heatGainKw(duSaved, d.areaM2, d.deltaT);
+  const latentSaved = LATENT_CLASSES.includes(d.defectType)
+    ? latentHeatGainKw(duSaved, d.areaM2, d.humidityDelta) : 0;
+  const solarSaved = solarHeatSavedKwh(
+    SOLAR_MODE_BY_CLASS[d.defectType], p.shgcImprovement, d.areaM2,
+    solarIrradiance(d.orientation, d.solarScale), d.coolingHours, uPost
+  );
+  const kwhSaved = annualKwh(qSaved + latentSaved, d.coolingHours, d.cop) + solarSaved / d.cop;
   const inrSaved = kwhSaved * d.tariff;
   const costPerM2 = productCostPerM2(p);
   const capex = costPerM2 * d.areaM2 * (1 + accessOverhead);
@@ -271,6 +343,8 @@ export function evaluateProduct(
     costPerM2,
     uPost,
     qSavedKw: qSaved,
+    latentSavedKw: latentSaved,
+    solarHeatSavedKwh: solarSaved,
     kwhSaved,
     inrSaved,
     capex,
@@ -293,6 +367,16 @@ export function evaluateProducts(
   return candidates
     .map(p => evaluateProduct(d, p, accessOverhead, esc, disc))
     .sort((a, b) => (a.paybackMonths - b.paybackMonths) || (b.npvLife - a.npvLife));
+}
+
+/** Where a product's electricity saving comes from, as text (kWh/yr per source). */
+export function savingsBreakdownText(e: ProductEvaluation, hours: number, cop: number): string {
+  const parts: string[] = [];
+  const add = (label: string, kwh: number) => { if (kwh > 0.5) parts.push(`${label} ${Math.round(kwh).toLocaleString('en-IN')}`); };
+  add('heat leak', annualKwh(e.qSavedKw, hours, cop));
+  add('humid air', annualKwh(e.latentSavedKw, hours, cop));
+  add('sun', e.solarHeatSavedKwh / cop);
+  return parts.length ? `${parts.join(' + ')} kWh/yr` : '—';
 }
 
 // ── C4: choose ───────────────────────────────────────────────────────────────
@@ -360,10 +444,15 @@ export function calculateEngine(params: BuildingParams): EngineResults {
       coolingHours: params.coolingHours,
       cop: params.chillerCop,
       tariff: params.electricityTariff,
+      orientation: input.facadeOrientation,
+      humidityDelta: params.humidityDelta,
+      solarScale: params.solarScale,
     };
     // C2
     const deltaU = d.uMeasured - d.uSpecified;
-    const q = heatGainKw(deltaU, d.areaM2, d.deltaT);
+    const sensible = heatGainKw(deltaU, d.areaM2, d.deltaT);
+    const latent = LATENT_CLASSES.includes(d.defectType) ? latentHeatGainKw(deltaU, d.areaM2, d.humidityDelta) : 0;
+    const q = sensible + latent;
     const wasteKwh = annualKwh(q, d.coolingHours, d.cop);
     // C3-C5
     const ranked = evaluateProducts(d, params.accessOverhead, esc, disc);
@@ -374,6 +463,8 @@ export function calculateEngine(params: BuildingParams): EngineResults {
       deltaT: d.deltaT,
       deltaU,
       heatGainKw: q,
+      sensibleKw: sensible,
+      latentKw: latent,
       annualWasteKwh: wasteKwh,
       annualWasteInr: wasteKwh * d.tariff,
       co2WasteT: co2Tonnes(wasteKwh),

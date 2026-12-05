@@ -82,6 +82,8 @@ NUMERICAL_FEATURES = [
     "Chiller_COP",
     "Annual_Cooling_Hrs",
     "Grid_Tariff_INR_kWh",
+    "Humidity_Delta_g_kg",
+    "Solar_Irradiance_kWh_m2_yr",
 ]
 
 ALL_INPUT_FEATURES = CATEGORICAL_FEATURES + NUMERICAL_FEATURES
@@ -344,6 +346,8 @@ class JouleScanPredictor:
         be one of the 7 defect classes. U_measured may be omitted: it is then
         estimated from the drone temperatures (see SURFACE_EXCESS_PER_DU).
         Delta_T_C defaults to T_surface - T_inside.
+        Climate: give City (a key of joulescan_physics.CLIMATES) and/or
+        Humidity_Delta_g_kg and Solar_Scale; the default is Mumbai.
         """
         cleaned = {k.strip().replace(" ", "_").lower(): v for k, v in raw_input.items()}
 
@@ -376,9 +380,17 @@ class JouleScanPredictor:
             u_meas = u_spec + max(0.0, (t_surface - t_ambient) / SURFACE_EXCESS_PER_DU)
             u_meas_source = "estimated from drone temperatures"
 
+        city = str(get(["City", "climate"], "Mumbai"))
+        if city not in jp.CLIMATES:
+            raise ValueError(f"Unknown city {city!r}. Valid cities: {', '.join(jp.CLIMATES)}")
+        hum_default, scale_default = jp.CLIMATES[city]
+        humidity_delta = float(get(["Humidity_Delta_g_kg", "humidity_delta"], hum_default))
+        solar_scale = float(get(["Solar_Scale", "solar_scale"], scale_default))
+        orientation = str(get(["Orientation", "facade_orientation", "facing"], "North"))
+
         return {
             "Anomaly_Type": anomaly_type,
-            "Orientation": str(get(["Orientation", "facade_orientation", "facing"], "North")),
+            "Orientation": orientation,
             "Floor_Level": int(get(["Floor_Level", "floor"], 5)),
             "T_inside_BMS_C": t_inside,
             "T_ambient_C": t_ambient,
@@ -390,6 +402,10 @@ class JouleScanPredictor:
             "Chiller_COP": float(get(["Chiller_COP", "cop"], 3.5)),
             "Annual_Cooling_Hrs": float(get(["Annual_Cooling_Hrs", "cooling_hrs", "hours"], 3000.0)),
             "Grid_Tariff_INR_kWh": float(get(["Grid_Tariff_INR_kWh", "tariff"], 11.0)),
+            "Humidity_Delta_g_kg": humidity_delta,
+            "Solar_Irradiance_kWh_m2_yr": jp.solar_irradiance(orientation, solar_scale),
+            "_city": city,
+            "_solar_scale": solar_scale,
             "_u_measured_source": u_meas_source,
             "_id": str(get(["id", "Anomaly_ID"], "")),
         }
@@ -408,6 +424,8 @@ class JouleScanPredictor:
             tariff=row["Grid_Tariff_INR_kWh"],
             orientation=row["Orientation"],
             floor=row["Floor_Level"],
+            humidity_delta=row["Humidity_Delta_g_kg"],
+            solar_scale=row["_solar_scale"],
         )
 
     def _ml_estimates(self, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -440,15 +458,20 @@ class JouleScanPredictor:
                 "U_specified_W_m2K": row["U_specified_W_m2K"],
                 "U_measured_W_m2K": _round(row["U_measured_W_m2K"], 3),
                 "U_measured_source": row["_u_measured_source"],
+                "City": row["_city"],
+                "Humidity_Delta_g_kg": row["Humidity_Delta_g_kg"],
+                "Solar_Irradiance_kWh_m2_yr": _round(row["Solar_Irradiance_kWh_m2_yr"], 0),
             },
             # Rule-based (joulescan_physics.py): the numbers to show users.
             "Predictions": {
                 "Retrofit_Priority": dec.priority,
                 "Severity": q.severity,
                 "Extra_Heat_Gain_kW": _round(q.heat_gain_kw, 3),
+                "Latent_Heat_Gain_kW": _round(q.latent_kw, 3),
                 "Annual_Energy_Waste_kWh": _round(q.annual_kwh_waste, 0),
                 "Annual_Waste_Cost_INR": _round(q.annual_inr_waste, 0),
                 "Annual_Energy_Saved_kWh": _round(c.kwh_saved, 0),
+                "Solar_Heat_Saved_kWh_th": _round(c.solar_heat_saved_kwh, 0),
                 "Annual_Savings_INR": _round(c.inr_saved, 0),
                 "Payback_Period_Months": _round(c.payback_months, 1),
                 "NPV_5Yr_INR": _round(c.npv_5, 0),
@@ -574,6 +597,25 @@ HANDOVER_SCENARIOS = [
             "Chiller_COP": 3.6,
             "Annual_Cooling_Hrs": 2900,
             "Grid_Tariff_INR_kWh": 10.2,
+            "City": "Bengaluru",
+        },
+    },
+    {
+        "Scenario_Name": "Scenario 4: West glazing, solar film (Chennai hotel)",
+        "Input": {
+            "Anomaly_Type": "Glazing Degradation",
+            "Orientation": "West",
+            "Floor_Level": 6,
+            "T_inside_BMS_C": 22.5,
+            "T_ambient_C": 31.0,
+            "T_surface_Drone_C": 32.5,
+            "Defect_Area_m2": 260.0,
+            "U_specified_W_m2K": 2.4,
+            "U_measured_W_m2K": 3.3,
+            "Chiller_COP": 3.4,
+            "Annual_Cooling_Hrs": 6000,
+            "Grid_Tariff_INR_kWh": 11.5,
+            "City": "Chennai",
         },
     },
 ]
@@ -603,7 +645,7 @@ def run_handover_test(predictor: JouleScanPredictor) -> None:
 
     batch = predictor.predict_batch([s["Input"] for s in HANDOVER_SCENARIOS])
     t = batch["building_plan"]["totals"]
-    print("\n  Building plan for the 3 scenarios:")
+    print(f"\n  Building plan for the {len(HANDOVER_SCENARIOS)} scenarios:")
     for row in batch["building_plan"]["rows"]:
         print(f"    #{row['rank']} {row['defect_type']:<18} {row['product'][:36]:<36} {row['payback_months']:.1f} mo  cum capex Rs {row['cumulative_capex']:,.0f}")
     print(f"    Totals: capex Rs {t['capex']:,.0f}, Rs {t['annual_savings']:,.0f}/yr, payback {t['payback_months']:.1f} mo, NPV5 Rs {t['npv_5']:,.0f}")

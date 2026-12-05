@@ -9,6 +9,9 @@ Regenerates JouleScan_Synthetic_AI_Training_Data.xlsx (synthetic, seeded).
   infiltration.
 - Facility mix sets cooling hours: offices / IT parks 2,800-3,600 h,
   hospitals / hotels 5,000-7,000 h, 24/7 data centres 8,000-8,760 h.
+- Each row gets a city (climate preset in joulescan_physics.CLIMATES): it
+  sets the humidity-ratio difference (latent load of air leaks) and the solar
+  scale (sun on glass and roofs).
 - The drone surface temperature carries the dU signal:
       T_surface - T_ambient = 1.2 x dU + N(0, 0.6)   (deg C)
 - Labels come from the rules in joulescan_physics.py: the product is chosen
@@ -42,6 +45,12 @@ FACILITIES = {
     "24/7 Data Centre":   (0.20, (8000, 8760), (2.8, 3.6), (20.0, 24.0)),
 }
 
+# City mix: share of rows (climate values come from joulescan_physics.CLIMATES)
+CITIES = {
+    "Mumbai": 0.25, "Bengaluru": 0.15, "Delhi NCR": 0.15, "Hyderabad": 0.12,
+    "Chennai": 0.12, "Pune": 0.10, "Kolkata": 0.06, "Ahmedabad": 0.05,
+}
+
 FACADES = ["North", "South", "East", "West"]
 
 # Per-class ranges: design U (W/m2K), dU (W/m2K), area (m2), orientations
@@ -70,6 +79,8 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
     catalog = jp.load_catalog()
     fac_names = list(FACILITIES)
     fac_p = [FACILITIES[f][0] for f in fac_names]
+    city_names = list(CITIES)
+    city_p = [CITIES[c] for c in city_names]
 
     records = []
     n = 0
@@ -84,6 +95,8 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
             t_inside = round(_u(rng, tin_rng), 1)
             t_ambient = round(_u(rng, T_AMBIENT_RANGE), 1)
             tariff = round(_u(rng, TARIFF_RANGE), 2)
+            city = city_names[rng.choice(len(city_names), p=city_p)]
+            humidity_delta, solar_scale = jp.CLIMATES[city]
 
             u_spec = round(_u(rng, r["u_spec"]), 2)
             du = round(_u(rng, r["du"]), 2)
@@ -108,12 +121,14 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
                 id=f"JS-SYN-{n:05d}", defect_type=cls, area_m2=area, u_specified=u_spec,
                 u_measured=u_meas, delta_t=delta_t, cooling_hours=hours, cop=cop,
                 tariff=tariff, orientation=orient, floor=floor,
+                humidity_delta=humidity_delta, solar_scale=solar_scale,
             )
             dec = jp.choose_product(defect, catalog)
             q, c = dec.quantification, dec.chosen
             records.append({
                 "Anomaly_ID": defect.id,
                 "Facility_Type": fac,
+                "City": city,
                 "Orientation": orient,
                 "Floor_Level": floor,
                 "Anomaly_Type": cls,
@@ -128,6 +143,8 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
                 "Chiller_COP": cop,
                 "Annual_Cooling_Hrs": hours,
                 "Grid_Tariff_INR_kWh": tariff,
+                "Humidity_Delta_g_kg": humidity_delta,
+                "Solar_Irradiance_kWh_m2_yr": round(jp.solar_irradiance(orient, solar_scale), 1),
                 "Extra_Heat_Gain_kW": round(q.heat_gain_kw, 3),
                 "Annual_Energy_Waste_kWh": round(q.annual_kwh_waste, 0),
                 "Annual_Waste_Cost_INR": round(q.annual_inr_waste, 0),
@@ -136,6 +153,8 @@ def generate(rows_per_class: int = 286, seed: int = 42) -> pd.DataFrame:
                 "Recommended_Retrofit": c.product_name,
                 "Retrofit_Cost_INR": round(c.capex, 0),
                 "Post_Retrofit_U_W_m2K": round(c.u_post, 3),
+                "Latent_Heat_Gain_kW": round(q.latent_kw, 3),
+                "Solar_Heat_Saved_kWh_th": round(c.solar_heat_saved_kwh, 0),
                 "Annual_Energy_Saved_kWh": round(c.kwh_saved, 0),
                 "Annual_Savings_INR": round(c.inr_saved, 0),
                 "Payback_Period_Months": round(c.payback_months, 1) if math.isfinite(c.payback_months) else 9999.0,
@@ -162,6 +181,8 @@ def catalog_frame() -> pd.DataFrame:
             "Installed_Cost_INR_per_m2_defect": round(p.cost_per_m2, 1),
             "Achievable_U_Reduction_W_m2K": p.achievable_u_reduction,
             "Expected_Life_Years": p.expected_life_years,
+            "Solar_Improvement": p.solar_improvement,
+            "Solar_Mode": jp.SOLAR_MODE_BY_CLASS.get(p.defect_class, "none"),
         }
         for p in jp.load_catalog()
     ])
@@ -186,6 +207,11 @@ def assumptions_frame(seed: int, rows_per_class: int) -> pd.DataFrame:
         ("Delta T", "T_surface - T_inside", f"Rows with dT < {MIN_DELTA_T} C are discarded"),
         ("Post-sunset ambient (C)", f"{T_AMBIENT_RANGE[0]}-{T_AMBIENT_RANGE[1]}", ""),
         ("Tariff (Rs/kWh)", f"{TARIFF_RANGE[0]}-{TARIFF_RANGE[1]}", ""),
+        ("Latent load (air leaks)", "dU x A x (3.01/1.23) x dW / 1000 kW", "Window Seal and Air Infiltration; ASHRAE air-load factors"),
+        ("Solar gain, glass", "A x I x f x dSHGC (kWh thermal/yr)", "Glazing Degradation; dSHGC = catalog shgcImprovement"),
+        ("Solar gain, cool roof", f"A x I x f x d_alpha x U_post / {jp.EXTERIOR_FILM_COEFF}", "Uninsulated Roof; d_alpha = catalog shgcImprovement"),
+        ("Sun share f", f"min(1, cooling hours / {jp.DAYLIGHT_HOURS:.0f})", "Cooling hours assumed to fall in daylight first"),
+        ("Irradiance, Mumbai (kWh/m2/yr)", ", ".join(f"{k} {v:.0f}" for k, v in jp.SOLAR_IRRADIANCE_KWH_M2_YR.items()), "Approximate; scaled per city"),
         ("Joint metres per m2 of window", jp.JOINT_M_PER_M2, "Converts per-metre prices"),
         ("Joint metres per cartridge", jp.JOINT_M_PER_CARTRIDGE, "600 ml in a 10 x 5 mm joint"),
         ("m2 per door set", jp.M2_PER_DOOR_SET, ""),
@@ -193,6 +219,9 @@ def assumptions_frame(seed: int, rows_per_class: int) -> pd.DataFrame:
     ]
     for fac, (share, hrs, cop, tin) in FACILITIES.items():
         rows.append((f"Facility: {fac}", f"share {share:.0%}", f"hours {hrs[0]}-{hrs[1]}, COP {cop[0]}-{cop[1]}, T_inside {tin[0]}-{tin[1]} C"))
+    for city, share in CITIES.items():
+        hd, sc = jp.CLIMATES[city]
+        rows.append((f"City: {city}", f"share {share:.0%}", f"humidity delta {hd} g/kg, solar scale {sc}"))
     for cls, r in CLASS_RANGES.items():
         rows.append((f"Class: {cls}", f"U_spec {r['u_spec'][0]}-{r['u_spec'][1]}, dU {r['du'][0]}-{r['du'][1]}, area {r['area'][0]}-{r['area'][1]} m2", "orientations: " + ", ".join(r["orient"])))
     return pd.DataFrame(rows, columns=["Assumption", "Value", "Note"])
@@ -220,6 +249,9 @@ def main():
     print(df["Severity"].value_counts().to_string())
     print("\nMedian payback (months) per class:")
     print(df.groupby("Anomaly_Type")["Payback_Period_Months"].median().round(1).to_string())
+    print("\nShare of rows with payback <= 24 months (class x facility):")
+    ok = df["Retrofit_Priority"] != jp.PRIORITY_P3
+    print(pd.crosstab(df["Anomaly_Type"], df["Facility_Type"], values=ok, aggfunc="mean").round(2).to_string())
     print("\nMedian payback (months) per facility:")
     print(df.groupby("Facility_Type")["Payback_Period_Months"].median().round(1).to_string())
     print(f"\nNot economic: {df['Not_Economic'].mean():.1%} of rows; negative 5-yr NPV: {(df['NPV_5Yr_INR'] < 0).mean():.1%}")

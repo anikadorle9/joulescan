@@ -22,6 +22,7 @@ NORTH_WINDOW = jp.Defect(
     cop=3.5,
     tariff=11.0,
     orientation="North",
+    humidity_delta=0.0,  # C8 is the conduction-only worked example (dry air, no latent load)
 )
 
 
@@ -137,3 +138,62 @@ def test_building_plan_ranks_by_payback_and_respects_budget(catalog):
     budget_plan = jp.building_plan(decisions, budget=first_two)
     assert [r["in_plan"] for r in budget_plan["rows"]][:3] == [True, True, False]
     assert budget_plan["totals"]["capex"] == pytest.approx(first_two)
+
+
+# ------------------------------------------------------------------------------
+# Latent load of air leaks and solar gain
+# ------------------------------------------------------------------------------
+
+def test_latent_load_adds_to_leak_classes_only(catalog):
+    humid = jp.Defect(**{**NORTH_WINDOW.__dict__, "humidity_delta": 8.0})
+    q = jp.quantify_defect(humid)
+    latent = 1.7 * 180 * (3.01 / 1.23) * 8.0 / 1000
+    assert q.sensible_kw == pytest.approx(5.814)
+    assert q.latent_kw == pytest.approx(latent)
+    assert q.heat_gain_kw == pytest.approx(5.814 + latent)
+    dsc = jp.choose_product(humid, catalog)
+    e = dsc.chosen
+    du_saved = 4.5 - e.u_post
+    expected = (du_saved * 180 * 19 / 1000 + du_saved * 180 * (3.01 / 1.23) * 8 / 1000) * 3000 / 3.5 * 11
+    assert e.inr_saved == pytest.approx(expected)
+    assert e.solar_heat_saved_kwh == 0.0
+    # A wall defect gets no latent load even in humid air.
+    wall = jp.Defect(**{**humid.__dict__, "defect_type": "Insulation Gap", "u_specified": 0.6, "u_measured": 1.8})
+    assert jp.quantify_defect(wall).latent_kw == 0.0
+
+
+def test_solar_film_saving(catalog):
+    west = jp.Defect(
+        id="G", defect_type="Glazing Degradation", area_m2=320, u_specified=2.2, u_measured=3.45,
+        delta_t=19, cooling_hours=3000, cop=3.5, tariff=11, orientation="West",
+    )
+    film = next(p for p in catalog if p.defect_class == "Glazing Degradation" and "Garware" in p.brand)
+    e = jp.evaluate_product(west, film)
+    solar_th = 320 * 950 * (3000 / 4380) * film.solar_improvement
+    assert e.solar_heat_saved_kwh == pytest.approx(solar_th)
+    u_post = max(0.9 * 2.2, 3.45 - film.achievable_u_reduction)
+    kwh = (3.45 - u_post) * 320 * 19 / 1000 * 3000 / 3.5 + solar_th / 3.5
+    assert e.kwh_saved == pytest.approx(kwh)
+    # 24/7: every sun-hour is cooled, so the solar share caps at 1.
+    e247 = jp.evaluate_product(jp.Defect(**{**west.__dict__, "cooling_hours": 8760}), film)
+    assert e247.solar_heat_saved_kwh == pytest.approx(320 * 950 * film.solar_improvement)
+
+
+def test_cool_roof_uses_sol_air(catalog):
+    roof = jp.Defect(
+        id="R", defect_type="Uninsulated Roof", area_m2=550, u_specified=0.9, u_measured=1.8,
+        delta_t=19, cooling_hours=3000, cop=3.5, tariff=11, orientation="Roof", solar_scale=1.05,
+    )
+    coat = next(p for p in catalog if p.defect_class == "Uninsulated Roof")
+    e = jp.evaluate_product(roof, coat)
+    expected = 550 * 1950 * 1.05 * (3000 / 4380) * coat.solar_improvement * e.u_post / 17
+    assert e.solar_heat_saved_kwh == pytest.approx(expected)
+
+
+def test_dashboard_defaults_after_solar_and_latent():
+    plan = jp.building_plan(jp.dashboard_decisions())
+    t = plan["totals"]
+    assert t["payback_months"] == pytest.approx(35.5, abs=0.1)
+    first_two = {r["defect_type"] for r in plan["rows"][:2]}
+    assert first_two == {"Air Infiltration", "Window Seal"}
+    assert all(r["priority"] == jp.PRIORITY_P1 for r in plan["rows"][:2])
