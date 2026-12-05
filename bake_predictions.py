@@ -82,6 +82,8 @@ def ml_row(h, building, delta_t=None, area=None, tariff=None):
         "Chiller_COP": float(building["chillerCop"]),
         "Annual_Cooling_Hrs": float(building["coolingHours"]),
         "Grid_Tariff_INR_kWh": float(building["electricityTariff"] if tariff is None else tariff),
+        "Humidity_Delta_g_kg": float(building.get("humidityDelta", jp.DEFAULT_HUMIDITY_DELTA)),
+        "Solar_Irradiance_kWh_m2_yr": jp.solar_irradiance(orient, float(building.get("solarScale", 1.0))),
     }
 
 
@@ -112,9 +114,11 @@ def decision_json(dec: jp.RetrofitDecision, h) -> dict:
         "areaM2": dec.defect.area_m2,
         "deltaU": _num(q.delta_u, 3),
         "heatGainKw": _num(q.heat_gain_kw, 3),
+        "latentHeatGainKw": _num(q.latent_kw, 3),
         "annualEnergyWasteKwh": _num(q.annual_kwh_waste, 0),
         "annualWasteInr": _num(q.annual_inr_waste, 0),
         "annualEnergySavedKwh": _num(c.kwh_saved, 0),
+        "solarHeatSavedKwhTh": _num(c.solar_heat_saved_kwh, 0),
         "annualSavingsInr": _num(c.inr_saved, 0),
         "paybackMonths": _num(c.payback_months, 1),
         "npv5YrInr": _num(c.npv_5, 0),
@@ -271,7 +275,11 @@ def main():
             "discountRate": disc,
             "gridEmissionFactorKgPerKwh": jp.GRID_EMISSION_FACTOR,
             "priorityRule": "P1 < 12, P2 12-24, P3 > 24 months (chosen product payback)",
-            "severityRule": "High >= 6 kW, Medium 2.5-6 kW, Low < 2.5 kW (heat gain)",
+            "severityRule": "High >= 6 kW, Medium 2.5-6 kW, Low < 2.5 kW (heat gain incl. latent)",
+            "latentLoad": "Window Seal, Air Infiltration: dU x A x (3.01/1.23) x dW / 1000 kW",
+            "solarGain": "Glass: A x I x f x dSHGC; cool roof: A x I x f x d_alpha x U / 17; f = min(1, hours/4380)",
+            "solarIrradianceKwhM2Yr": jp.SOLAR_IRRADIANCE_KWH_M2_YR,
+            "climates": {k: {"humidityDelta": v[0], "solarScale": v[1]} for k, v in jp.CLIMATES.items()},
         },
         "building": building,
         "portfolio": portfolio,

@@ -4,7 +4,7 @@
 
 1. A drone flies after sunset with a radiometric thermal camera and an RGB camera and scans the facade.
 2. An image model (designed, **not in this repo yet**) finds defects and measures their area.
-3. A physics engine turns each defect into extra heat gain (kW), wasted electricity (kWh/yr), cost (Rs/yr) and CO2.
+3. A physics engine turns each defect into extra heat gain (kW), wasted electricity (kWh/yr), cost (Rs/yr) and CO2. It counts heat leaking through the envelope, the humidity that air leaks bring in, and the sun that films and cool roofs keep out.
 4. A retrofit engine prices every matching Indian retrofit product and picks the one with the shortest payback.
 5. A dashboard shows a 3D thermal twin, the priced defect list and the building retrofit plan.
 
@@ -56,6 +56,27 @@ Rs  = kWh x tariff
 CO2 = kWh x 0.72 / 1000                              (t/yr, CEA grid factor)
 ```
 
+Two more loads matter in Indian buildings and are included:
+
+```
+Latent load of air leaks (Window Seal, Air Infiltration only):
+  Q_latent = dU x Area x (3.01 / 1.23) x dW / 1000       (kW)
+  dW = outdoor - indoor humidity ratio over cooling hours (g/kg; Mumbai 8, Bengaluru 3)
+  3.01 and 1.23 are the ASHRAE latent and sensible air-load factors per L/s, so a leak
+  with sensible conductance dU x A carries dU x A / 1.23 L/s of outdoor air.
+
+Solar gain kept out by a product (kWh thermal / yr):
+  glass (Glazing Degradation):     A x I x f x dSHGC
+  cool roof (Uninsulated Roof):    A x I x f x d_alpha x U_post / 17   (sol-air, h_o = 17 W/m2K)
+  I = annual irradiance on the surface (Mumbai: N 450, E/W 950, S 1050, roof 1950 kWh/m2/yr) x city scale
+  f = min(1, cooling_hours / 4380)   (only sun that falls in cooled hours costs money)
+  dSHGC / d_alpha = the product's `shgcImprovement` in retrofits.ts
+```
+
+Severity uses the leak's heat gain including the latent part. Solar savings belong to the product, not the defect, so a film can save more than the conduction "waste" of the glass it covers.
+
+City presets (humidity difference, sun vs Mumbai): Mumbai 8.0 / 1.00, Chennai 8.5 / 1.05, Kolkata 8.0 / 0.95, Delhi NCR 5.0 / 0.97, Ahmedabad 4.5 / 1.05, Pune 4.5 / 1.00, Hyderabad 4.0 / 1.05, Bengaluru 3.0 / 1.00. These are approximations to calibrate against city weather (TMY) data.
+
 ## 2. Retrofit decision rules
 
 Implemented in `joulescan_physics.py` and mirrored line for line in `engine.ts`.
@@ -64,8 +85,8 @@ Implemented in `joulescan_physics.py` and mirrored line for line in `engine.ts`.
 2. **Evaluate every product** in the defect's class:
    ```
    U_post     = max(0.9 x U_specified, U_measured - achievable_U_reduction)
-   Q_saved    = (U_measured - U_post) x Area x dT / 1000
-   Rs_saved   = Q_saved x hours / COP x tariff
+   Q_saved    = (U_measured - U_post) x Area x dT / 1000     (+ latent part for air leaks)
+   Rs_saved   = (Q_saved x hours + solar_kWh_thermal) / COP x tariff
    capex      = cost_per_m2 x Area x (1 + access_overhead)
    payback_mo = capex / Rs_saved x 12
    NPV_5      = -capex + sum_{t=1..5}    Rs_saved x (1+esc)^(t-1) / (1+disc)^t
@@ -104,10 +125,10 @@ Prices quoted per m2 are used as is. Others are converted to Rs per m2 of defect
 
 - **Is:** surrogate models trained on synthetic data. A Random Forest classifier for priority, a Random Forest classifier for severity (both `class_weight="balanced"`) and a multi-output Gradient Boosting regressor for heat gain, kWh, Rs saved, payback, NPV and CO2. They exist so that, later, noisy real drone inputs can be screened quickly.
 - **Is not:** the source of truth. Payback, NPV, capex, the chosen product, priority and severity shown to users always come from the rules above, so the output cannot contradict itself. `predict()` returns ML outputs only under a separate `ml_estimates` key.
-- **Inputs (13):** Anomaly_Type, Orientation, Floor_Level, T_inside_BMS_C, T_ambient_C, T_surface_Drone_C, Delta_T_C, Defect_Area_m2, U_specified_W_m2K, U_measured_W_m2K, Chiller_COP, Annual_Cooling_Hrs, Grid_Tariff_INR_kWh. If `U_measured` is not given, it is estimated from the drone temperatures with the same assumption used to generate the data (`T_surface - T_ambient = 1.2 x dU`).
+- **Inputs (15):** Anomaly_Type, Orientation, Floor_Level, T_inside_BMS_C, T_ambient_C, T_surface_Drone_C, Delta_T_C, Defect_Area_m2, U_specified_W_m2K, U_measured_W_m2K, Chiller_COP, Annual_Cooling_Hrs, Grid_Tariff_INR_kWh, Humidity_Delta_g_kg, Solar_Irradiance_kWh_m2_yr. Callers can pass `City` instead of the last two. If `U_measured` is not given, it is estimated from the drone temperatures with the same assumption used to generate the data (`T_surface - T_ambient = 1.2 x dU`).
 - **Evaluation:** 80/20 split stratified on priority, 5-fold CV. The report card prints accuracy **next to the majority-class baseline**, macro-F1, per-class precision/recall and CV macro-F1, so a model that always guesses the common class cannot look good.
 
-The synthetic data is balanced by defect class (286 rows each), not by priority. Priority labels follow the physics: at real unit costs most envelope fixes in a 3,000-hour office do not pay back within two years, while 24/7 facilities often do. The data was not tuned to hit a payback target.
+The synthetic data is balanced by defect class (286 rows each), not by priority. Priority labels follow the physics, and the data was not tuned to hit a payback target. With latent and solar loads included, window seals and air leaks pay back within two years in most offices (and within months in 24/7 buildings). Solar film and cool roofs pay back in about 2-4 years in offices and faster in hospitals, hotels and data centres. Wall insulation and thermal-bridge fixes are mostly long-payback in offices.
 
 ## 5. How to run
 
