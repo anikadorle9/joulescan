@@ -1,5 +1,8 @@
 ---
-// BuildingControls.astro - Clear Input / Output split panel
+// BuildingControls.astro - Inputs / outputs panel. Inputs write to the shared
+// store (utils/state.ts); outputs read calculateEngine() results only.
+import { INITIAL_RESULTS as R, DEFAULT_BUILDING_PARAMS as P, lakhs, formatMonths } from '../utils/engine';
+const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
 ---
 <section class="controls-panel card-mobbin">
 
@@ -30,13 +33,13 @@
         <div class="field-item">
           <div class="label-row">
             <label for="inputFacadeArea">Façade Area</label>
-            <span class="val-chip text-mono"><strong id="valFacadeArea">60,000</strong> sq ft</span>
+            <span class="val-chip text-mono"><strong id="valFacadeArea">{P.facadeAreaSqFt.toLocaleString('en-IN')}</strong> sq ft</span>
           </div>
-          <input type="range" id="inputFacadeArea" class="slider-track" min="20000" max="150000" step="5000" value="60000" />
+          <input type="range" id="inputFacadeArea" class="slider-track" min="20000" max="150000" step="5000" value={P.facadeAreaSqFt} />
         </div>
 
         <div class="field-item">
-          <label for="selectGlazing" class="solo-label">Glazing Type</label>
+          <label for="selectGlazing" class="solo-label">Glazing Type (label only)</label>
           <select id="selectGlazing" class="select-control">
             <option value="dgu" selected>Double Glazed (U = 2.8 W/m²·K)</option>
             <option value="single">Single Clear Float (U = 5.7)</option>
@@ -53,54 +56,70 @@
         <div class="field-item">
           <div class="label-row">
             <label for="inputChillerCop">Chiller COP</label>
-            <span class="val-chip text-mono"><strong id="valChillerCop">3.50</strong></span>
+            <span class="val-chip text-mono"><strong id="valChillerCop">{P.chillerCop.toFixed(2)}</strong></span>
           </div>
-          <input type="range" id="inputChillerCop" class="slider-track" min="2.5" max="5.5" step="0.1" value="3.5" />
+          <input type="range" id="inputChillerCop" class="slider-track" min="2.5" max="5.5" step="0.1" value={P.chillerCop} />
         </div>
 
         <div class="field-item">
           <div class="label-row">
             <label for="inputCoolingHours">Cooling Hours / yr</label>
-            <span class="val-chip text-mono"><strong id="valCoolingHours">3,000</strong> h</span>
+            <span class="val-chip text-mono"><strong id="valCoolingHours">{P.coolingHours.toLocaleString('en-IN')}</strong> h</span>
           </div>
-          <input type="range" id="inputCoolingHours" class="slider-track" min="1500" max="4500" step="100" value="3000" />
+          <input type="range" id="inputCoolingHours" class="slider-track" min="1500" max="8760" step="10" value={P.coolingHours} />
         </div>
 
         <div class="field-item">
           <div class="label-row">
             <label for="inputBmsSetpoint">BMS Setpoint T<sub>inside</sub></label>
-            <span class="val-chip text-mono"><strong id="valBmsSetpoint">23.0</strong> °C</span>
+            <span class="val-chip text-mono"><strong id="valBmsSetpoint">{P.tInside.toFixed(1)}</strong> °C</span>
           </div>
-          <input type="range" id="inputBmsSetpoint" class="slider-track" min="20.0" max="26.0" step="0.5" value="23.0" />
+          <input type="range" id="inputBmsSetpoint" class="slider-track" min="20.0" max="26.0" step="0.5" value={P.tInside} />
+        </div>
+
+        <div class="field-item">
+          <div class="label-row">
+            <label for="inputDeltaT">ΔT (T<sub>surface</sub> − T<sub>inside</sub>)</label>
+            <span class="val-chip text-mono"><strong id="valDeltaT">{P.deltaT.toFixed(1)}</strong> °C</span>
+          </div>
+          <input type="range" id="inputDeltaT" class="slider-track" min="5.0" max="28.0" step="0.5" value={P.deltaT} />
         </div>
       </div>
 
       <!-- Financials -->
       <div class="input-group">
-        <div class="group-tag">Tariffs</div>
+        <div class="group-tag">Tariffs &amp; Finance</div>
 
         <div class="field-item">
           <div class="label-row">
             <label for="inputTariff">Electricity Tariff</label>
-            <span class="val-chip text-mono">₹<strong id="valTariff">11.00</strong>/kWh</span>
+            <span class="val-chip text-mono">₹<strong id="valTariff">{P.electricityTariff.toFixed(2)}</strong>/kWh</span>
           </div>
-          <input type="range" id="inputTariff" class="slider-track" min="8.0" max="18.0" step="0.5" value="11.0" />
+          <input type="range" id="inputTariff" class="slider-track" min="8.0" max="18.0" step="0.5" value={P.electricityTariff} />
         </div>
 
         <div class="field-item">
           <div class="label-row">
             <label for="inputTariffEscalation">Tariff Escalation</label>
-            <span class="val-chip text-mono"><strong id="valTariffEscalation">11.0</strong>%/yr</span>
+            <span class="val-chip text-mono"><strong id="valTariffEscalation">{(P.tariffEscalationRate * 100).toFixed(1)}</strong>%/yr</span>
           </div>
-          <input type="range" id="inputTariffEscalation" class="slider-track" min="5.0" max="20.0" step="0.5" value="11.0" />
+          <input type="range" id="inputTariffEscalation" class="slider-track" min="0" max="15.0" step="0.5" value={P.tariffEscalationRate * 100} />
         </div>
 
         <div class="field-item">
           <div class="label-row">
-            <label for="inputDeltaT">Peak ΔT (ambient − indoor)</label>
-            <span class="val-chip text-mono"><strong id="valDeltaT">19.0</strong> °C</span>
+            <label for="inputDiscountRate">Discount Rate</label>
+            <span class="val-chip text-mono"><strong id="valDiscountRate">{(P.discountRate * 100).toFixed(1)}</strong>%/yr</span>
           </div>
-          <input type="range" id="inputDeltaT" class="slider-track" min="5.0" max="28.0" step="0.5" value="19.0" />
+          <input type="range" id="inputDiscountRate" class="slider-track" min="4.0" max="15.0" step="0.5" value={P.discountRate * 100} />
+        </div>
+
+        <div class="field-item">
+          <div class="label-row">
+            <label for="inputAccessOverhead">Access / Installation Overhead</label>
+            <span class="val-chip text-mono"><strong id="valAccessOverhead">{(P.accessOverhead * 100).toFixed(0)}</strong>%</span>
+          </div>
+          <input type="range" id="inputAccessOverhead" class="slider-track" min="0" max="60" step="5" value={P.accessOverhead * 100} />
         </div>
       </div>
     </div>
@@ -112,7 +131,7 @@
     <div class="column-outputs">
       <div class="column-label column-label--output">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
-        AI OUTPUTS
+        OUTPUTS
       </div>
 
       <!-- Physics engine outputs -->
@@ -120,33 +139,33 @@
         <div class="group-tag group-tag--out">Physics Engine</div>
         <div class="out-row">
           <span class="out-label">North Window Heat Gain</span>
-          <span class="out-val out-val--highlight text-mono">Q = <strong id="outHeatGainN79">5.81</strong> kW</span>
+          <span class="out-val out-val--highlight text-mono">Q = <strong id="outHeatGainN79">{north.heatGainKw.toFixed(2)}</strong> kW</span>
         </div>
-        <div class="out-formula">Q = ΔU × A × ΔT = 1.7 × 180 × <span id="outDeltaTFormula">19</span>°C</div>
+        <div class="out-formula" id="outFormulaN79">Q = ΔU × A × ΔT = {north.deltaU.toFixed(1)} × {north.areaM2.toFixed(0)} × {north.deltaT}°C / 1000</div>
         <div class="out-row">
           <span class="out-label">Total Envelope Heat Gain</span>
-          <span class="out-val text-mono"><strong id="outTotalHeatGain">37.8</strong> kW</span>
+          <span class="out-val text-mono"><strong id="outTotalHeatGain">{R.totalHeatGainKw.toFixed(1)}</strong> kW</span>
         </div>
       </div>
 
       <!-- Financial outputs -->
       <div class="output-group">
-        <div class="group-tag group-tag--out">Financial Model</div>
+        <div class="group-tag group-tag--out">Retrofit Plan</div>
         <div class="out-row">
           <span class="out-label">Retrofit CapEx</span>
-          <span class="out-val text-mono">₹<strong id="outCapex">18.6</strong>L</span>
+          <span class="out-val text-mono">₹<strong id="outCapex">{lakhs(R.totalRetrofitCostInr)}</strong>L</span>
         </div>
         <div class="out-row">
           <span class="out-label">Annual Bill Savings</span>
-          <span class="out-val text-mono">₹<strong id="outSavings">5.15</strong>L / yr</span>
+          <span class="out-val text-mono">₹<strong id="outSavings">{lakhs(R.totalAnnualSavingsInr, 2)}</strong>L / yr</span>
         </div>
         <div class="out-row">
           <span class="out-label">Simple Payback</span>
-          <span class="out-val out-val--blue text-mono"><strong id="outPayback">43.4</strong> months</span>
+          <span class="out-val out-val--blue text-mono"><strong id="outPayback">{formatMonths(R.simplePaybackMonths)}</strong> months</span>
         </div>
         <div class="out-row">
           <span class="out-label">5-Year NPV</span>
-          <span class="out-val out-val--green text-mono">₹<strong id="outNpv5">70.9</strong>L</span>
+          <span class="out-val out-val--green text-mono">₹<strong id="outNpv5">{lakhs(R.fiveYearNpvInr)}</strong>L</span>
         </div>
       </div>
 
@@ -155,12 +174,13 @@
         <div class="group-tag group-tag--out">ESG / BRSR</div>
         <div class="out-row">
           <span class="out-label">CO₂e Reduction</span>
-          <span class="out-val text-mono"><strong id="outCo2e">37.4</strong> tCO₂e/yr</span>
+          <span class="out-val text-mono"><strong id="outCo2e">{R.totalCarbonReductionTons.toFixed(1)}</strong> tCO₂e/yr</span>
         </div>
         <div class="out-row">
-          <span class="out-label">ML Model Confidence</span>
-          <span class="out-val text-mono"><strong id="outMlConf">96</strong>% accuracy</span>
+          <span class="out-label">ML surrogate (synthetic data)</span>
+          <span class="out-val text-mono" id="outMlConf">priority macro-F1 —</span>
         </div>
+        <div class="out-formula" id="outMlNote">Numbers above are rule-based; the ML models are surrogates trained on synthetic data.</div>
       </div>
     </div>
   </div>
@@ -332,61 +352,70 @@
 </style>
 
 <script>
-  import { loadAIPredictions, scalePortfolio } from '../utils/aiLoader';
+  import { lakhs, formatMonths, type BuildingParams } from '../utils/engine';
+  import { onEngineUpdate, setParams, resetParams } from '../utils/state';
+  import { loadAIPredictions } from '../utils/aiLoader';
 
-  let aiData: any = null;
+  type Slider = {
+    input: string; label: string; key: keyof BuildingParams;
+    toParam: (v: number) => number; fromParam: (v: number) => number; fmt: (v: number) => string;
+  };
+  const id = (v: number) => v;
+  const SLIDERS: Slider[] = [
+    { input: 'inputFacadeArea', label: 'valFacadeArea', key: 'facadeAreaSqFt', toParam: id, fromParam: id, fmt: v => v.toLocaleString('en-IN') },
+    { input: 'inputChillerCop', label: 'valChillerCop', key: 'chillerCop', toParam: id, fromParam: id, fmt: v => v.toFixed(2) },
+    { input: 'inputCoolingHours', label: 'valCoolingHours', key: 'coolingHours', toParam: id, fromParam: id, fmt: v => v.toLocaleString('en-IN') },
+    { input: 'inputBmsSetpoint', label: 'valBmsSetpoint', key: 'tInside', toParam: id, fromParam: id, fmt: v => v.toFixed(1) },
+    { input: 'inputDeltaT', label: 'valDeltaT', key: 'deltaT', toParam: id, fromParam: id, fmt: v => v.toFixed(1) },
+    { input: 'inputTariff', label: 'valTariff', key: 'electricityTariff', toParam: id, fromParam: id, fmt: v => v.toFixed(2) },
+    { input: 'inputTariffEscalation', label: 'valTariffEscalation', key: 'tariffEscalationRate', toParam: v => v / 100, fromParam: v => v * 100, fmt: v => v.toFixed(1) },
+    { input: 'inputDiscountRate', label: 'valDiscountRate', key: 'discountRate', toParam: v => v / 100, fromParam: v => v * 100, fmt: v => v.toFixed(1) },
+    { input: 'inputAccessOverhead', label: 'valAccessOverhead', key: 'accessOverhead', toParam: v => v / 100, fromParam: v => v * 100, fmt: v => v.toFixed(0) },
+  ];
 
-  async function init() {
-    aiData = await loadAIPredictions();
-    if (aiData) {
-      updateOutputs(aiData.portfolio, aiData);
-      const el = document.getElementById('outMlConf');
-      if (el) el.textContent = String(aiData.model_info.priority_accuracy);
-    }
+  const set = (elId: string, val: string) => { const el = document.getElementById(elId); if (el) el.textContent = val; };
+
+  for (const s of SLIDERS) {
+    document.getElementById(s.input)?.addEventListener('input', (e) => {
+      const v = parseFloat((e.target as HTMLInputElement).value);
+      setParams({ [s.key]: s.toParam(v) } as Partial<BuildingParams>);
+    });
   }
-
-  function updateOutputs(portfolio: any, ai: any) {
-    const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    const L = 100000;
-    set('outCapex',     (portfolio.totalRetrofitCapexInr / L).toFixed(1));
-    set('outSavings',   (portfolio.annualSavingsInr / L).toFixed(2));
-    set('outPayback',   portfolio.simplePaybackMonths.toFixed(1));
-    set('outNpv5',      (portfolio.npv5YrInr / L).toFixed(1));
-    set('outCo2e',      portfolio.co2eReductionTPerYear.toFixed(1));
-
-    // Total heat gain from anomaly predictions
-    if (ai?.anomaly_predictions) {
-      const totalKw = Object.values(ai.anomaly_predictions as any[])
-        .reduce((s: number, a: any) => s + a.heatGainKw, 0);
-      set('outTotalHeatGain', totalKw.toFixed(1));
-      // ANOM-01 is North Window
-      const n79 = (ai.anomaly_predictions as any)['ANOM-01'];
-      if (n79) set('outHeatGainN79', n79.heatGainKw.toFixed(2));
-    }
-  }
-
-  // Re-compute outputs when sliders change
-  window.addEventListener('buildingParamChanged', (e: any) => {
-    const p = e.detail;
-    // Update formula ΔT display
-    const dtEl = document.getElementById('outDeltaTFormula');
-    if (dtEl) dtEl.textContent = p.deltaT.toFixed(0);
-
-    if (!aiData) return;
-    const scaled = scalePortfolio(aiData.portfolio,
-      p.electricityTariff, p.tariffEscalationRate, p.facadeAreaSqFt);
-
-    // Scale heat gain by area ratio
-    const areaRatio = p.facadeAreaSqFt / 60000;
-    const n79Kw = ((aiData.anomaly_predictions as any)['ANOM-01']?.heatGainKw ?? 5.06) * areaRatio;
-    const totalKw = Object.values(aiData.anomaly_predictions as any)
-      .reduce((s: number, a: any) => s + a.heatGainKw * areaRatio, 0);
-
-    const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    set('outHeatGainN79',   n79Kw.toFixed(2));
-    set('outTotalHeatGain', totalKw.toFixed(1));
-    updateOutputs(scaled, null);
+  document.getElementById('selectGlazing')?.addEventListener('change', (e) => {
+    setParams({ glazingType: (e.target as HTMLSelectElement).value });
+  });
+  document.getElementById('resetParamsBtn')?.addEventListener('click', () => {
+    resetParams();
+    const sel = document.getElementById('selectGlazing') as HTMLSelectElement | null;
+    if (sel) sel.value = 'dgu';
   });
 
-  init();
+  onEngineUpdate(({ params, results: r }) => {
+    // keep slider positions and labels in sync (other components can change params too)
+    for (const s of SLIDERS) {
+      const v = s.fromParam(params[s.key] as number);
+      const input = document.getElementById(s.input) as HTMLInputElement | null;
+      if (input && document.activeElement !== input) input.value = String(v);
+      set(s.label, s.fmt(v));
+    }
+    const north = r.anomalies.find(a => a.id === 'ANOM-01');
+    if (north) {
+      set('outHeatGainN79', north.heatGainKw.toFixed(2));
+      set('outFormulaN79', `Q = ΔU × A × ΔT = ${north.deltaU.toFixed(1)} × ${north.areaM2.toFixed(0)} × ${north.deltaT}°C / 1000`);
+    }
+    set('outTotalHeatGain', r.totalHeatGainKw.toFixed(1));
+    set('outCapex', lakhs(r.totalRetrofitCostInr));
+    set('outSavings', lakhs(r.totalAnnualSavingsInr, 2));
+    set('outPayback', formatMonths(r.simplePaybackMonths));
+    set('outNpv5', lakhs(r.fiveYearNpvInr));
+    set('outCo2e', r.totalCarbonReductionTons.toFixed(1));
+  });
+
+  loadAIPredictions().then(ai => {
+    if (!ai) return;
+    const m = ai.model_info;
+    set('outMlConf', `priority macro-F1 ${m.priority.macro_f1.toFixed(2)} · severity ${m.severity.macro_f1.toFixed(2)}`);
+    set('outMlNote', `Surrogate models trained on ${m.n_rows.toLocaleString('en-IN')} synthetic rows. Priority accuracy ${(m.priority.accuracy * 100).toFixed(0)}% vs ${(m.priority.majority_baseline_accuracy * 100).toFixed(0)}% for always guessing "${m.priority.majority_class}". Displayed numbers are rule-based.`);
+  });
+
 </script>

@@ -1,0 +1,102 @@
+---
+// RetrofitPlan.astro - Building retrofit plan (Part C6): defects ranked by the
+// chosen product's payback, cumulative capex / savings, totals and an optional
+// budget. Mirrors building_plan() in joulescan_physics.py.
+import { INITIAL_RESULTS as R } from '../utils/engine';
+import { planRowHtml, planTotalsHtml } from '../utils/render';
+---
+<section class="plan-section card-mobbin" id="retrofitPlan">
+  <div class="plan-header">
+    <div>
+      <div class="plan-title">
+        <h3>Retrofit Plan</h3>
+        <span class="badge-pill badge-accent">RANKED BY PAYBACK</span>
+      </div>
+      <p class="text-muted">
+        Each defect uses its lowest-payback product. Defects are funded in this order; with a budget, funding stops at the first fix that no longer fits.
+      </p>
+    </div>
+    <div class="budget-box">
+      <label for="planBudgetInput" class="budget-label">Budget (₹ Lakhs, optional)</label>
+      <div class="budget-row">
+        <input id="planBudgetInput" type="number" min="0" step="0.5" placeholder="No limit" class="budget-input text-mono" />
+        <button id="planBudgetClear" class="btn-pill-soft">Clear</button>
+      </div>
+      <span class="text-muted budget-note" id="planBudgetNote">All {R.plan.length} defects included</span>
+    </div>
+  </div>
+
+  <div class="data-table-container">
+    <table class="mobbin-table">
+      <thead>
+        <tr>
+          <th>Rank</th>
+          <th>Defect</th>
+          <th>Product</th>
+          <th>Capex</th>
+          <th>Saved / yr</th>
+          <th>Payback</th>
+          <th>Priority</th>
+          <th>Severity</th>
+          <th>Cumulative Capex</th>
+          <th>Cumulative Savings / yr</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="planTbody" set:html={R.plan.map(planRowHtml).join('') + planTotalsHtml(R)}></tbody>
+    </table>
+  </div>
+</section>
+
+<style>
+  .plan-section { margin-bottom: 32px; }
+  .plan-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .plan-title { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .plan-title h3 { margin: 0; }
+  .budget-box { display: flex; flex-direction: column; gap: 4px; }
+  .budget-label { font-size: 12px; font-weight: 600; }
+  .budget-row { display: flex; gap: 8px; }
+  .budget-input {
+    width: 140px;
+    padding: 6px 10px;
+    border: 1px solid var(--color-hairline);
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .budget-note { font-size: 11px; }
+</style>
+
+<script>
+  import { onEngineUpdate, setParams } from '../utils/state';
+  import { planRowHtml, planTotalsHtml } from '../utils/render';
+  import { formatInr } from '../utils/engine';
+
+  const tbody = document.getElementById('planTbody');
+  const input = document.getElementById('planBudgetInput') as HTMLInputElement | null;
+  const note = document.getElementById('planBudgetNote');
+
+  input?.addEventListener('input', () => {
+    const v = parseFloat(input.value);
+    setParams({ budgetInr: isFinite(v) && v >= 0 ? v * 100000 : null });
+  });
+  document.getElementById('planBudgetClear')?.addEventListener('click', () => {
+    if (input) input.value = '';
+    setParams({ budgetInr: null });
+  });
+
+  onEngineUpdate(({ results: r }) => {
+    if (tbody) tbody.innerHTML = r.plan.map(planRowHtml).join('') + planTotalsHtml(r);
+    if (note) {
+      note.textContent = r.budgetInr === null
+        ? `All ${r.plan.length} defects included`
+        : `${r.inPlanCount} in plan, ${r.outOfPlanCount} out · ${formatInr(r.budgetInr - r.totalRetrofitCostInr)} of budget unused`;
+    }
+  });
+</script>

@@ -6,6 +6,7 @@ import KpiCards from '../components/KpiCards.astro';
 import ThermalViewer3D from '../components/ThermalViewer3D.astro';
 import BuildingControls from '../components/BuildingControls.astro';
 import AnomalyTable from '../components/AnomalyTable.astro';
+import RetrofitPlan from '../components/RetrofitPlan.astro';
 import CashFlowChart from '../components/CashFlowChart.astro';
 import RetrofitModal from '../components/RetrofitModal.astro';
 import ExportModal from '../components/ExportModal.astro';
@@ -39,146 +40,27 @@ import Footer from '../components/Footer.astro';
       <ThermalViewer3D />
       <BuildingControls />
       <AnomalyTable />
+      <RetrofitPlan />
       <CashFlowChart />
       <RetrofitModal />
       <ExportModal />
     </div>
     <Footer />
 
-    <!-- Global Application State Synchronization Script -->
+    <!-- Page-level shortcuts. All parameter state lives in utils/state.ts. -->
     <script>
-      import { DEFAULT_BUILDING_PARAMS } from '../utils/engine';
+      import { setParams } from '../utils/state';
 
-      const buildingParams = { ...DEFAULT_BUILDING_PARAMS };
-
-      // Input elements
-      const inputFacade = document.getElementById('inputFacadeArea') as HTMLInputElement;
-      const selectGlazing = document.getElementById('selectGlazing') as HTMLSelectElement;
-      const inputCop = document.getElementById('inputChillerCop') as HTMLInputElement;
-      const inputHours = document.getElementById('inputCoolingHours') as HTMLInputElement;
-      const inputSetpoint = document.getElementById('inputBmsSetpoint') as HTMLInputElement;
-      const inputTariff = document.getElementById('inputTariff') as HTMLInputElement;
-      const inputEscalation = document.getElementById('inputTariffEscalation') as HTMLInputElement;
-      const inputDeltaT = document.getElementById('inputDeltaT') as HTMLInputElement;
-
-      // Value label displays
-      const valFacade = document.getElementById('valFacadeArea');
-      const valCop = document.getElementById('valChillerCop');
-      const valHours = document.getElementById('valCoolingHours');
-      const valSetpoint = document.getElementById('valBmsSetpoint');
-      const valTariff = document.getElementById('valTariff');
-      const valEscalation = document.getElementById('valTariffEscalation');
-      const valDeltaT = document.getElementById('valDeltaT');
-
-      function notifyParamChange() {
-        window.dispatchEvent(new CustomEvent('buildingParamChanged', { detail: buildingParams }));
-      }
-
-      // Wire inputs
-      inputFacade?.addEventListener('input', (e) => {
-        const val = parseInt((e.target as HTMLInputElement).value);
-        if (valFacade) valFacade.textContent = val.toLocaleString('en-IN');
-        buildingParams.facadeAreaSqFt = val;
-        notifyParamChange();
-      });
-
-      selectGlazing?.addEventListener('change', (e) => {
-        buildingParams.glazingType = (e.target as HTMLSelectElement).value;
-        notifyParamChange();
-      });
-
-      inputCop?.addEventListener('input', (e) => {
-        const val = parseFloat((e.target as HTMLInputElement).value);
-        if (valCop) valCop.textContent = val.toFixed(2);
-        buildingParams.chillerCop = val;
-        notifyParamChange();
-      });
-
-      inputHours?.addEventListener('input', (e) => {
-        const val = parseInt((e.target as HTMLInputElement).value);
-        if (valHours) valHours.textContent = val.toLocaleString('en-IN');
-        buildingParams.coolingHours = val;
-        notifyParamChange();
-      });
-
-      inputSetpoint?.addEventListener('input', (e) => {
-        const val = parseFloat((e.target as HTMLInputElement).value);
-        if (valSetpoint) valSetpoint.textContent = val.toFixed(1);
-        buildingParams.tInside = val;
-        notifyParamChange();
-      });
-
-      inputTariff?.addEventListener('input', (e) => {
-        const val = parseFloat((e.target as HTMLInputElement).value);
-        if (valTariff) valTariff.textContent = val.toFixed(2);
-        buildingParams.electricityTariff = val;
-        notifyParamChange();
-      });
-
-      inputEscalation?.addEventListener('input', (e) => {
-        const val = parseFloat((e.target as HTMLInputElement).value);
-        if (valEscalation) valEscalation.textContent = val.toFixed(1);
-        buildingParams.tariffEscalationRate = val / 100;
-        notifyParamChange();
-      });
-
-      inputDeltaT?.addEventListener('input', (e) => {
-        const val = parseFloat((e.target as HTMLInputElement).value);
-        if (valDeltaT) valDeltaT.textContent = val.toFixed(1);
-        buildingParams.deltaT = val;
-        notifyParamChange();
-      });
-
-      // Reset Defaults
-      document.getElementById('resetParamsBtn')?.addEventListener('click', () => {
-        Object.assign(buildingParams, DEFAULT_BUILDING_PARAMS);
-        if (inputFacade) inputFacade.value = buildingParams.facadeAreaSqFt.toString();
-        if (valFacade) valFacade.textContent = buildingParams.facadeAreaSqFt.toLocaleString('en-IN');
-        if (inputCop) inputCop.value = buildingParams.chillerCop.toString();
-        if (valCop) valCop.textContent = buildingParams.chillerCop.toFixed(2);
-        if (inputHours) inputHours.value = buildingParams.coolingHours.toString();
-        if (valHours) valHours.textContent = buildingParams.coolingHours.toLocaleString('en-IN');
-        if (inputSetpoint) inputSetpoint.value = buildingParams.tInside.toString();
-        if (valSetpoint) valSetpoint.textContent = buildingParams.tInside.toFixed(1);
-        if (inputTariff) inputTariff.value = buildingParams.electricityTariff.toString();
-        if (valTariff) valTariff.textContent = buildingParams.electricityTariff.toFixed(2);
-        if (inputEscalation) inputEscalation.value = (buildingParams.tariffEscalationRate * 100).toString();
-        if (valEscalation) valEscalation.textContent = (buildingParams.tariffEscalationRate * 100).toFixed(1);
-        if (inputDeltaT) inputDeltaT.value = buildingParams.deltaT.toString();
-        if (valDeltaT) valDeltaT.textContent = buildingParams.deltaT.toFixed(1);
-        notifyParamChange();
-      });
-
-      // Building selector presets
+      // Building selector presets (Header)
+      const PRESETS: Record<string, { facadeAreaSqFt: number; coolingHours: number; electricityTariff: number }> = {
+        mindspace: { facadeAreaSqFt: 80000, coolingHours: 3600, electricityTariff: 12.5 },
+        wework:    { facadeAreaSqFt: 45000, coolingHours: 3200, electricityTariff: 13.0 },
+        raheja:    { facadeAreaSqFt: 95000, coolingHours: 3400, electricityTariff: 11.5 },
+        iitb:      { facadeAreaSqFt: 60000, coolingHours: 3000, electricityTariff: 11.0 },
+      };
       document.getElementById('buildingSelect')?.addEventListener('change', (e) => {
         const val = (e.target as HTMLSelectElement).value;
-        if (val === 'mindspace') {
-          buildingParams.facadeAreaSqFt = 80000;
-          buildingParams.coolingHours = 3600;
-          buildingParams.electricityTariff = 12.5;
-        } else if (val === 'wework') {
-          buildingParams.facadeAreaSqFt = 45000;
-          buildingParams.coolingHours = 3200;
-          buildingParams.electricityTariff = 13.0;
-        } else if (val === 'raheja') {
-          buildingParams.facadeAreaSqFt = 95000;
-          buildingParams.coolingHours = 3400;
-          buildingParams.electricityTariff = 11.5;
-        } else {
-          // iitb
-          buildingParams.facadeAreaSqFt = 60000;
-          buildingParams.coolingHours = 3000;
-          buildingParams.electricityTariff = 11.0;
-        }
-
-        if (inputFacade) inputFacade.value = buildingParams.facadeAreaSqFt.toString();
-        if (valFacade) valFacade.textContent = buildingParams.facadeAreaSqFt.toLocaleString('en-IN');
-        if (inputHours) inputHours.value = buildingParams.coolingHours.toString();
-        if (valHours) valHours.textContent = buildingParams.coolingHours.toLocaleString('en-IN');
-        if (inputTariff) inputTariff.value = buildingParams.electricityTariff.toString();
-        if (valTariff) valTariff.textContent = buildingParams.electricityTariff.toFixed(2);
-
-        notifyParamChange();
+        setParams(PRESETS[val] ?? PRESETS.iitb);
       });
 
       // Quick sensitivity opener

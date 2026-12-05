@@ -1,34 +1,38 @@
 ---
-// CashFlowChart.astro - 5-Year Cumulative Cash Flow & Payback Crossover Visualization
+// CashFlowChart.astro - 5-year cumulative cash flow of the retrofit plan.
+// Data: calculateEngine().fiveYearCashFlow (tariff escalates; NPV discounts).
+import { INITIAL_RESULTS as R, DEFAULT_BUILDING_PARAMS as P, lakhs, formatMonths } from '../utils/engine';
+const cf = R.fiveYearCashFlow;
+const sgn = (v: number) => `${v >= 0 ? '+' : '-'}₹${lakhs(Math.abs(v))}L`;
 ---
 <section class="chart-section card-mobbin">
   <div class="chart-header">
     <div>
       <div class="title-with-pill">
-        <h3>5-Year Cumulative Cash Flow & Payback Crossover</h3>
-        <span class="badge-pill badge-accent">11% TARIFF ESCALATION MODEL</span>
+        <h3>5-Year Cumulative Cash Flow (Retrofit Plan)</h3>
+        <span class="badge-pill badge-accent" id="chartEscBadge">{(P.tariffEscalationRate * 100).toFixed(0)}% TARIFF ESCALATION</span>
       </div>
-      <p class="text-muted">
-        Capex recovery curve: Year 0 outlay (-₹32.4L) breaks even at Month 19.2 and yields ₹77.0L net cashflow by Year 5.
+      <p class="text-muted" id="chartSubtitle">
+        Year 0 outlay {sgn(-R.totalRetrofitCostInr)}; simple payback {formatMonths(R.simplePaybackMonths)} months; nominal cumulative {sgn(R.fiveYearNetSavingsInr)} by Year 5; 5-yr NPV {sgn(R.fiveYearNpvInr)}.
       </p>
     </div>
 
-    <!-- Live Sensitivity Sliders Inline -->
+    <!-- Live Sensitivity Sliders Inline (shared store) -->
     <div class="inline-sensitivity-panel">
       <div class="slider-box">
         <div class="slider-labels">
           <span class="slider-name">Tariff Escalation:</span>
-          <span class="slider-val text-mono" id="chartEscalationLabel">11.0% / yr</span>
+          <span class="slider-val text-mono" id="chartEscalationLabel">{(P.tariffEscalationRate * 100).toFixed(1)}% / yr</span>
         </div>
-        <input type="range" id="chartEscalationSlider" class="slider-track" min="5.0" max="20.0" step="0.5" value="11.0" />
+        <input type="range" id="chartEscalationSlider" class="slider-track" min="0" max="15.0" step="0.5" value={P.tariffEscalationRate * 100} />
       </div>
 
       <div class="slider-box">
         <div class="slider-labels">
           <span class="slider-name">Temperature ΔT:</span>
-          <span class="slider-val text-mono" id="chartDeltaTLabel">19.0°C</span>
+          <span class="slider-val text-mono" id="chartDeltaTLabel">{P.deltaT.toFixed(1)}°C</span>
         </div>
-        <input type="range" id="chartDeltaTSlider" class="slider-track" min="10.0" max="28.0" step="0.5" value="19.0" />
+        <input type="range" id="chartDeltaTSlider" class="slider-track" min="5.0" max="28.0" step="0.5" value={P.deltaT} />
       </div>
     </div>
   </div>
@@ -36,7 +40,6 @@
   <!-- SVG Chart Container -->
   <div class="chart-canvas-wrapper" id="chartCanvasWrapper">
     <svg id="cashflowSvg" viewBox="0 0 850 320" preserveAspectRatio="none" class="cashflow-svg">
-      <!-- Grid lines & Axis -->
       <defs>
         <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#0066ff" stop-opacity="0.35"/>
@@ -45,88 +48,55 @@
         </linearGradient>
       </defs>
 
-      <!-- Horizontal gridlines -->
-      <line x1="60" y1="40" x2="810" y2="40" stroke="#f0f0f0" stroke-width="1" />
-      <line x1="60" y1="90" x2="810" y2="90" stroke="#f0f0f0" stroke-width="1" />
-      <line x1="60" y1="140" x2="810" y2="140" stroke="#f0f0f0" stroke-width="1" />
-      <line x1="60" y1="190" x2="810" y2="190" stroke="#f0f0f0" stroke-width="1" />
-      <!-- Zero Line -->
-      <line x1="60" y1="210" x2="810" y2="210" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4" />
-      <line x1="60" y1="260" x2="810" y2="260" stroke="#f0f0f0" stroke-width="1" />
+      <!-- Gridlines and Y labels are drawn from the data -->
+      <g id="svgGridGroup"></g>
 
-      <!-- Y Axis Labels -->
-      <text x="50" y="44" text-anchor="end" class="chart-axis-text">+₹80L</text>
-      <text x="50" y="94" text-anchor="end" class="chart-axis-text">+₹60L</text>
-      <text x="50" y="144" text-anchor="end" class="chart-axis-text">+₹40L</text>
-      <text x="50" y="194" text-anchor="end" class="chart-axis-text">+₹20L</text>
-      <text x="50" y="214" text-anchor="end" class="chart-axis-text" font-weight="600" fill="#0f172a">₹0 (Breakeven)</text>
-      <text x="50" y="264" text-anchor="end" class="chart-axis-text" fill="#ef4444">-₹35L (Capex)</text>
-
-      <!-- Fill Area Path -->
       <path id="svgAreaPath" d="" fill="url(#areaGradient)" />
-
-      <!-- Line Path -->
       <path id="svgLinePath" d="" fill="none" stroke="#0066ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
 
-      <!-- Crossover Marker Point -->
+      <!-- Breakeven marker (nominal cumulative crosses zero) -->
       <g id="svgPaybackGroup">
         <line id="paybackVLine" x1="280" y1="210" x2="280" y2="160" stroke="#0066ff" stroke-width="1.5" stroke-dasharray="2 2"/>
         <circle id="paybackCircle" cx="280" cy="210" r="6" fill="#0066ff" stroke="#ffffff" stroke-width="2" />
-        <rect id="paybackRect" x="220" y="130" width="120" height="26" rx="13" fill="#141414" />
+        <rect id="paybackRect" x="200" y="130" width="160" height="26" rx="13" fill="#141414" />
         <text id="paybackText" x="280" y="147" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="600" font-family="var(--font-sans)">
-          Month 19.2 Crossover
+          Breakeven
         </text>
       </g>
 
-      <!-- Dynamic Point Circles -->
       <g id="svgPointsGroup"></g>
 
-      <!-- X Axis Labels (Years) -->
       <g id="svgXAxisGroup">
-        <text x="90" y="295" text-anchor="middle" class="chart-axis-text">Year 0 (Capex)</text>
-        <text x="230" y="295" text-anchor="middle" class="chart-axis-text">Year 1</text>
-        <text x="375" y="295" text-anchor="middle" class="chart-axis-text">Year 2</text>
-        <text x="520" y="295" text-anchor="middle" class="chart-axis-text">Year 3</text>
-        <text x="665" y="295" text-anchor="middle" class="chart-axis-text">Year 4</text>
-        <text x="800" y="295" text-anchor="middle" class="chart-axis-text">Year 5</text>
+        <text x="90" y="305" text-anchor="middle" class="chart-axis-text">Year 0 (Capex)</text>
+        <text x="230" y="305" text-anchor="middle" class="chart-axis-text">Year 1</text>
+        <text x="375" y="305" text-anchor="middle" class="chart-axis-text">Year 2</text>
+        <text x="520" y="305" text-anchor="middle" class="chart-axis-text">Year 3</text>
+        <text x="665" y="305" text-anchor="middle" class="chart-axis-text">Year 4</text>
+        <text x="800" y="305" text-anchor="middle" class="chart-axis-text">Year 5</text>
       </g>
     </svg>
 
-    <!-- Tooltip Element -->
     <div id="chartTooltip" class="chart-tooltip"></div>
   </div>
 
-  <!-- Cash Flow Table Breakdown -->
+  <!-- Cash Flow Table Breakdown (nominal cumulative) -->
   <div class="cashflow-summary-strip">
     <div class="cf-year-item">
       <span class="cf-year-label">Year 0 (Capex)</span>
-      <strong class="text-mono cf-capex" id="cfY0">-₹32.4L</strong>
+      <strong class="text-mono cf-capex" id="cfY0">{sgn(cf[0].cumulative)}</strong>
       <span class="cf-tariff-sub">Outlay</span>
     </div>
-    <div class="cf-year-item">
-      <span class="cf-year-label">Year 1</span>
-      <strong class="text-mono cf-val" id="cfY1">-₹12.2L</strong>
-      <span class="cf-tariff-sub" id="cfTariff1">₹11.0/kWh</span>
-    </div>
-    <div class="cf-year-item">
-      <span class="cf-year-label">Year 2 (Breakeven)</span>
-      <strong class="text-mono cf-val" id="cfY2">+₹10.2L</strong>
-      <span class="cf-tariff-sub" id="cfTariff2">₹12.2/kWh</span>
-    </div>
-    <div class="cf-year-item">
-      <span class="cf-year-label">Year 3</span>
-      <strong class="text-mono cf-val" id="cfY3">+₹35.2L</strong>
-      <span class="cf-tariff-sub" id="cfTariff3">₹13.5/kWh</span>
-    </div>
-    <div class="cf-year-item">
-      <span class="cf-year-label">Year 4</span>
-      <strong class="text-mono cf-val" id="cfY4">+₹63.0L</strong>
-      <span class="cf-tariff-sub" id="cfTariff4">₹15.0/kWh</span>
-    </div>
+    {[1, 2, 3, 4].map((y) => (
+      <div class="cf-year-item">
+        <span class="cf-year-label">Year {y}</span>
+        <strong class="text-mono cf-val" id={`cfY${y}`}>{sgn(cf[y].cumulative)}</strong>
+        <span class="cf-tariff-sub" id={`cfTariff${y}`}>₹{cf[y].tariff.toFixed(1)}/kWh</span>
+      </div>
+    ))}
     <div class="cf-year-item highlight-year">
       <span class="cf-year-label" style="color: #0066ff;">Year 5 (Cumulative)</span>
-      <strong class="text-mono cf-val" id="cfY5" style="color: #0066ff; font-size: 17px;">+₹77.0L</strong>
-      <span class="cf-tariff-sub" id="cfTariff5">₹16.7/kWh</span>
+      <strong class="text-mono cf-val" id="cfY5" style="color: #0066ff; font-size: 17px;">{sgn(cf[5].cumulative)}</strong>
+      <span class="cf-tariff-sub" id="cfTariff5">₹{cf[5].tariff.toFixed(1)}/kWh · NPV {sgn(R.fiveYearNpvInr)}</span>
     </div>
   </div>
 </section>
@@ -277,207 +247,126 @@
 </style>
 
 <script>
-  import { DEFAULT_BUILDING_PARAMS, calculateEngine, formatInr } from '../utils/engine';
+  import { lakhs, formatMonths } from '../utils/engine';
+  import { onEngineUpdate, setParams } from '../utils/state';
 
-  let currentParams = { ...DEFAULT_BUILDING_PARAMS };
-
-  const escalationSlider = document.getElementById('chartEscalationSlider') as HTMLInputElement;
-  const deltaTSlider = document.getElementById('chartDeltaTSlider') as HTMLInputElement;
-  const escLabel = document.getElementById('chartEscalationLabel');
-  const dtLabel = document.getElementById('chartDeltaTLabel');
+  const escalationSlider = document.getElementById('chartEscalationSlider') as HTMLInputElement | null;
+  const deltaTSlider = document.getElementById('chartDeltaTSlider') as HTMLInputElement | null;
   const tooltip = document.getElementById('chartTooltip');
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const X = [90, 230, 375, 520, 665, 800];
+  const TOP = 40, BOTTOM = 270;
 
-  function renderChart() {
-    const results = calculateEngine(currentParams);
+  const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  const sgn = (v: number) => `${v >= 0 ? '+' : '-'}₹${lakhs(Math.abs(v))}L`;
 
-    // Update KPI card numbers
-    const kpiRetrofitCost = document.getElementById('kpiRetrofitCost');
-    const kpiAnnualSavings = document.getElementById('kpiAnnualSavings');
-    const kpiPaybackMonths = document.getElementById('kpiPaybackMonths');
-    const kpiFiveYearSavings = document.getElementById('kpiFiveYearSavings');
-    const kpiCo2Avoided = document.getElementById('kpiCo2Avoided');
-    const kpiPeakKw = document.getElementById('kpiPeakKw');
-    const kpiKwhSaved = document.getElementById('kpiKwhSaved');
+  escalationSlider?.addEventListener('input', () => setParams({ tariffEscalationRate: parseFloat(escalationSlider.value) / 100 }));
+  deltaTSlider?.addEventListener('input', () => setParams({ deltaT: parseFloat(deltaTSlider.value) }));
 
-    if (kpiRetrofitCost) kpiRetrofitCost.textContent = (results.totalRetrofitCostInr / 100000).toFixed(1);
-    if (kpiAnnualSavings) kpiAnnualSavings.textContent = (results.totalAnnualSavingsInr / 100000).toFixed(1);
-    if (kpiPaybackMonths) kpiPaybackMonths.textContent = results.simplePaybackMonths.toFixed(1);
-    if (kpiFiveYearSavings) kpiFiveYearSavings.textContent = (results.fiveYearNetSavingsInr / 100000).toFixed(1);
-    if (kpiCo2Avoided) kpiCo2Avoided.textContent = `${results.totalCarbonReductionTons} Metric Tons CO₂e / yr`;
-    if (kpiPeakKw) kpiPeakKw.textContent = `${results.totalHeatGainKw} kW thermal`;
-    if (kpiKwhSaved) kpiKwhSaved.textContent = `~${results.totalAnnualKwhLoss.toLocaleString('en-IN')} kWh avoided cooling draw`;
+  function niceStep(range: number): number {
+    const raw = range / 5;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const n = raw / mag;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
+  }
 
-    // Coordinates mapping for SVG
-    // SVG width: 850, height: 320
-    // Zero line is at y = 210
-    // Min cumulative (Capex) ~ -₹35L -> y = 260
-    // Max cumulative ~ +₹80L -> y = 40
-    // Total y range = 260 - 40 = 220 for a delta of 115L (from -35L to +80L)
-    const zeroY = 210;
-    const yPerLakh = (210 - 40) / 80; // pixels per lakh positive
-    const yPerLakhNeg = (260 - 210) / 35; // pixels per lakh negative
+  onEngineUpdate(({ params, results }) => {
+    if (escalationSlider && document.activeElement !== escalationSlider) escalationSlider.value = String(params.tariffEscalationRate * 100);
+    if (deltaTSlider && document.activeElement !== deltaTSlider) deltaTSlider.value = String(params.deltaT);
+    set('chartEscalationLabel', `${(params.tariffEscalationRate * 100).toFixed(1)}% / yr`);
+    set('chartDeltaTLabel', `${params.deltaT.toFixed(1)}°C`);
+    set('chartEscBadge', `${(params.tariffEscalationRate * 100).toFixed(0)}% TARIFF ESCALATION`);
+    set('chartSubtitle',
+      `Year 0 outlay ${sgn(-results.totalRetrofitCostInr)}; simple payback ${formatMonths(results.simplePaybackMonths)} months; ` +
+      `nominal cumulative ${sgn(results.fiveYearNetSavingsInr)} by Year 5; 5-yr NPV ${sgn(results.fiveYearNpvInr)}.`);
 
-    const xCoords = [90, 230, 375, 520, 665, 800];
-    const points: { x: number; y: number; val: number; year: number }[] = [];
+    const cf = results.fiveYearCashFlow;
+    const vals = cf.map(c => c.cumulative / 100000); // lakhs
+    const step = niceStep(Math.max(1, Math.max(...vals, 0) - Math.min(...vals, 0)));
+    const maxV = Math.ceil(Math.max(...vals, 0) / step) * step || step;
+    const minV = Math.floor(Math.min(...vals, 0) / step) * step || -step;
+    const y = (v: number) => TOP + ((maxV - v) / (maxV - minV)) * (BOTTOM - TOP);
 
-    results.fiveYearCashFlow.forEach((cf, idx) => {
-      const valLakhs = cf.cumulative / 100000;
-      let y = zeroY;
-      if (valLakhs >= 0) {
-        y = zeroY - valLakhs * yPerLakh;
-      } else {
-        y = zeroY - valLakhs * yPerLakhNeg;
+    // Grid + Y labels
+    const grid = document.getElementById('svgGridGroup');
+    if (grid) {
+      grid.innerHTML = '';
+      for (let v = minV; v <= maxV + 1e-9; v += step) {
+        const line = document.createElementNS(SVG_NS, 'line');
+        line.setAttribute('x1', '60'); line.setAttribute('x2', '810');
+        line.setAttribute('y1', String(y(v))); line.setAttribute('y2', String(y(v)));
+        line.setAttribute('stroke', Math.abs(v) < 1e-9 ? '#94a3b8' : '#f0f0f0');
+        line.setAttribute('stroke-width', Math.abs(v) < 1e-9 ? '1.5' : '1');
+        if (Math.abs(v) < 1e-9) line.setAttribute('stroke-dasharray', '4 4');
+        grid.appendChild(line);
+        const label = document.createElementNS(SVG_NS, 'text');
+        label.setAttribute('x', '50'); label.setAttribute('y', String(y(v) + 4));
+        label.setAttribute('text-anchor', 'end');
+        label.setAttribute('class', 'chart-axis-text');
+        label.textContent = Math.abs(v) < 1e-9 ? '₹0' : `${v > 0 ? '+' : '-'}₹${Math.abs(v).toFixed(step < 1 ? 1 : 0)}L`;
+        grid.appendChild(label);
       }
-      points.push({ x: xCoords[idx], y, val: valLakhs, year: cf.year });
-    });
-
-    // Build SVG Path
-    let dLine = `M ${points[0].x} ${points[0].y}`;
-    for (let i = 1; i < points.length; i++) {
-      // Smooth curve
-      const prev = points[i - 1];
-      const curr = points[i];
-      const midX = (prev.x + curr.x) / 2;
-      dLine += ` C ${midX} ${prev.y}, ${midX} ${curr.y}, ${curr.x} ${curr.y}`;
     }
 
-    const dArea = `${dLine} L ${points[points.length - 1].x} ${zeroY} L ${points[0].x} ${zeroY} Z`;
+    const points = vals.map((v, i) => ({ x: X[i], y: y(v), val: v, year: cf[i].year }));
+    // straight segments, so the breakeven marker sits exactly on the line
+    const dLine = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+    const zeroY = y(0);
+    document.getElementById('svgLinePath')?.setAttribute('d', dLine);
+    document.getElementById('svgAreaPath')?.setAttribute('d', `${dLine} L ${points[5].x} ${zeroY} L ${points[0].x} ${zeroY} Z`);
 
-    const svgLine = document.getElementById('svgLinePath');
-    const svgArea = document.getElementById('svgAreaPath');
-    if (svgLine) svgLine.setAttribute('d', dLine);
-    if (svgArea) svgArea.setAttribute('d', dArea);
-
-    // Update Crossover Marker
-    // Simple payback in years = paybackMonths / 12
-    const paybackYears = results.simplePaybackMonths / 12;
-    // Map payback to x coordinate: year 0 is x=90, year 1 is x=230, year 2 is x=375...
-    let crossoverX = 90;
-    if (paybackYears <= 1) {
-      crossoverX = 90 + paybackYears * (230 - 90);
-    } else if (paybackYears <= 2) {
-      crossoverX = 230 + (paybackYears - 1) * (375 - 230);
-    } else if (paybackYears <= 3) {
-      crossoverX = 375 + (paybackYears - 2) * (520 - 375);
-    } else {
-      crossoverX = 520;
+    // Breakeven marker (linear between yearly points, matches engine.breakevenMonths)
+    const group = document.getElementById('svgPaybackGroup');
+    const be = results.breakevenMonths;
+    if (group) group.style.display = be === null ? 'none' : '';
+    if (be !== null) {
+      const yr = Math.min(be / 12, 5);
+      const i = Math.min(Math.floor(yr), 4);
+      const bx = X[i] + (yr - i) * (X[i + 1] - X[i]);
+      const c = document.getElementById('paybackCircle');
+      const l = document.getElementById('paybackVLine');
+      const r = document.getElementById('paybackRect');
+      const t = document.getElementById('paybackText');
+      c?.setAttribute('cx', String(bx)); c?.setAttribute('cy', String(zeroY));
+      l?.setAttribute('x1', String(bx)); l?.setAttribute('x2', String(bx));
+      l?.setAttribute('y1', String(zeroY)); l?.setAttribute('y2', String(zeroY - 40));
+      r?.setAttribute('x', String(bx - 80)); r?.setAttribute('y', String(zeroY - 66));
+      t?.setAttribute('x', String(bx)); t?.setAttribute('y', String(zeroY - 49));
+      if (t) t.textContent = `Breakeven ~month ${be.toFixed(1)}`;
     }
 
-    const paybackCircle = document.getElementById('paybackCircle');
-    const paybackVLine = document.getElementById('paybackVLine');
-    const paybackRect = document.getElementById('paybackRect');
-    const paybackText = document.getElementById('paybackText');
-
-    if (paybackCircle) paybackCircle.setAttribute('cx', crossoverX.toString());
-    if (paybackVLine) {
-      paybackVLine.setAttribute('x1', crossoverX.toString());
-      paybackVLine.setAttribute('x2', crossoverX.toString());
-    }
-    if (paybackRect) paybackRect.setAttribute('x', (crossoverX - 60).toString());
-    if (paybackText) {
-      paybackText.setAttribute('x', crossoverX.toString());
-      paybackText.textContent = `Month ${results.simplePaybackMonths.toFixed(1)} Crossover`;
-    }
-
-    // Render Point Circles
+    // Points with tooltips
     const pointsGroup = document.getElementById('svgPointsGroup');
     if (pointsGroup) {
       pointsGroup.innerHTML = '';
       points.forEach(pt => {
-        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        circle.setAttribute('cx', pt.x.toString());
-        circle.setAttribute('cy', pt.y.toString());
+        const circle = document.createElementNS(SVG_NS, 'circle');
+        circle.setAttribute('cx', String(pt.x));
+        circle.setAttribute('cy', String(pt.y));
         circle.setAttribute('r', '5');
         circle.setAttribute('fill', pt.val >= 0 ? '#0066ff' : '#ef4444');
         circle.setAttribute('stroke', '#ffffff');
         circle.setAttribute('stroke-width', '2');
         circle.style.cursor = 'pointer';
-
-        // Hover for tooltip
         circle.addEventListener('mouseenter', (e) => {
           if (!tooltip) return;
           const rect = (e.target as SVGElement).getBoundingClientRect();
-          const wrapperRect = document.getElementById('chartCanvasWrapper')?.getBoundingClientRect();
-          if (wrapperRect) {
-            tooltip.style.left = `${rect.left - wrapperRect.left + rect.width / 2}px`;
-            tooltip.style.top = `${rect.top - wrapperRect.top}px`;
-            tooltip.innerHTML = `<strong>Year ${pt.year}:</strong> ${pt.val >= 0 ? '+' : ''}₹${pt.val.toFixed(1)}L cumulative`;
-            tooltip.style.display = 'block';
-          }
+          const wrap = document.getElementById('chartCanvasWrapper')?.getBoundingClientRect();
+          if (!wrap) return;
+          tooltip.style.left = `${rect.left - wrap.left + rect.width / 2}px`;
+          tooltip.style.top = `${rect.top - wrap.top}px`;
+          tooltip.innerHTML = `<strong>Year ${pt.year}:</strong> ${pt.val >= 0 ? '+' : ''}₹${pt.val.toFixed(2)}L cumulative`;
+          tooltip.style.display = 'block';
         });
-
-        circle.addEventListener('mouseleave', () => {
-          if (tooltip) tooltip.style.display = 'none';
-        });
-
+        circle.addEventListener('mouseleave', () => { if (tooltip) tooltip.style.display = 'none'; });
         pointsGroup.appendChild(circle);
       });
     }
 
-    // Update Bottom Strip Numbers
-    const cfY0 = document.getElementById('cfY0');
-    const cfY1 = document.getElementById('cfY1');
-    const cfY2 = document.getElementById('cfY2');
-    const cfY3 = document.getElementById('cfY3');
-    const cfY4 = document.getElementById('cfY4');
-    const cfY5 = document.getElementById('cfY5');
-
-    if (cfY0) cfY0.textContent = `-₹${(results.totalRetrofitCostInr / 100000).toFixed(1)}L`;
-    if (cfY1) cfY1.textContent = `${points[1].val >= 0 ? '+' : ''}₹${points[1].val.toFixed(1)}L`;
-    if (cfY2) cfY2.textContent = `${points[2].val >= 0 ? '+' : ''}₹${points[2].val.toFixed(1)}L`;
-    if (cfY3) cfY3.textContent = `${points[3].val >= 0 ? '+' : ''}₹${points[3].val.toFixed(1)}L`;
-    if (cfY4) cfY4.textContent = `${points[4].val >= 0 ? '+' : ''}₹${points[4].val.toFixed(1)}L`;
-    if (cfY5) cfY5.textContent = `+₹${points[5].val.toFixed(1)}L`;
-
-    results.fiveYearCashFlow.forEach((cf, idx) => {
-      if (idx > 0) {
-        const tariffEl = document.getElementById(`cfTariff${idx}`);
-        if (tariffEl) tariffEl.textContent = `₹${cf.tariff.toFixed(1)}/kWh`;
-      }
-    });
-
-    // Update anomaly table live values
-    results.anomalies.forEach(anom => {
-      const areaEl = document.getElementById(`area-${anom.id}`);
-      const hgEl = document.getElementById(`heatgain-${anom.id}`);
-      const lossEl = document.getElementById(`annloss-${anom.id}`);
-      const pbEl = document.getElementById(`payback-${anom.id}`);
-
-      if (areaEl) areaEl.textContent = `${anom.areaM2} m²`;
-      if (hgEl) hgEl.textContent = `${anom.baseHeatGainKw} kW`;
-      if (lossEl) lossEl.textContent = `₹${(anom.annualSavingsInr / 100000).toFixed(2)}L`;
-      if (pbEl) pbEl.textContent = `${anom.simplePaybackMonths} mo`;
-    });
-  }
-
-  // Sliders interaction
-  if (escalationSlider && escLabel) {
-    escalationSlider.addEventListener('input', (e) => {
-      const val = parseFloat((e.target as HTMLInputElement).value);
-      escLabel.textContent = `${val.toFixed(1)}% / yr`;
-      currentParams.tariffEscalationRate = val / 100;
-      renderChart();
-    });
-  }
-
-  if (deltaTSlider && dtLabel) {
-    deltaTSlider.addEventListener('input', (e) => {
-      const val = parseFloat((e.target as HTMLInputElement).value);
-      dtLabel.textContent = `${val.toFixed(1)}°C`;
-      currentParams.deltaT = val;
-      renderChart();
-    });
-  }
-
-  // Global listeners from BuildingControls
-  window.addEventListener('buildingParamChanged', (e: any) => {
-    currentParams = { ...currentParams, ...e.detail };
-    if (escalationSlider) escalationSlider.value = (currentParams.tariffEscalationRate * 100).toString();
-    if (deltaTSlider) deltaTSlider.value = currentParams.deltaT.toString();
-    if (escLabel) escLabel.textContent = `${(currentParams.tariffEscalationRate * 100).toFixed(1)}% / yr`;
-    if (dtLabel) dtLabel.textContent = `${currentParams.deltaT.toFixed(1)}°C`;
-    renderChart();
+    // Strip
+    set('cfY0', sgn(cf[0].cumulative));
+    for (let i = 1; i <= 5; i++) set(`cfY${i}`, sgn(cf[i].cumulative));
+    for (let i = 1; i <= 4; i++) set(`cfTariff${i}`, `₹${cf[i].tariff.toFixed(1)}/kWh`);
+    set('cfTariff5', `₹${cf[5].tariff.toFixed(1)}/kWh · NPV ${sgn(results.fiveYearNpvInr)}`);
   });
-
-  document.addEventListener('DOMContentLoaded', renderChart);
 </script>

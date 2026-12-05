@@ -203,7 +203,8 @@
 
 <script>
   import * as THREE from 'three';
-  import { INITIAL_ANOMALIES } from '../data/anomalies';
+  import type { Anomaly } from '../utils/engine';
+  import { getState, findAnomaly, onEngineUpdate } from '../utils/state';
 
   /* ─── State ─── */
   let scene: THREE.Scene, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer;
@@ -430,17 +431,19 @@
 
   /* ─── Hotspot Pins ─── */
   function buildHotspotPins() {
+    const prevRotation = pinsGroup ? pinsGroup.rotation.y : 0;
     if (pinsGroup) scene.remove(pinsGroup);
     pinsGroup = new THREE.Group();
+    pinsGroup.rotation.y = prevRotation;
 
-    INITIAL_ANOMALIES.forEach(anom => {
+    getState().results.anomalies.forEach(anom => {
       const g = new THREE.Group();
       g.position.set(anom.model3D.x, anom.model3D.y, anom.model3D.z);
       g.userData = { anomaly: anom };
 
-      const color = anom.severity === 'Critical' ? 0xff0033 :
-                    anom.severity === 'High'     ? 0xff5500 :
-                    anom.severity === 'Medium'   ? 0xffcc00 : 0x00ccff;
+      // severity by heat gain: High >= 6 kW, Medium 2.5-6, Low < 2.5
+      const color = anom.severity === 'High'   ? 0xff0033 :
+                    anom.severity === 'Medium' ? 0xff8800 : 0x00ccff;
 
       // Sphere head
       const s = new THREE.Mesh(
@@ -472,14 +475,19 @@
   }
 
   /* ─── Floating Card ─── */
-  function showCard(anom: typeof INITIAL_ANOMALIES[0]) {
+  function fillCard(anom: Anomaly) {
     const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    set('floatingCardCode',   anom.code);
+    set('floatingCardCode',   `${anom.code} · ${anom.severity} · ${anom.priority.slice(0, 2)}`);
     set('floatingCardTitle',  anom.title);
-    set('floatingCardGain',   `${anom.baseHeatGainKw} kW`);
-    set('floatingCardArea',   `${anom.areaM2} m²`);
-    set('floatingCardDeltaU', `${anom.deltaU} W/m²K`);
-    set('floatingCardCost',   `₹${(anom.annualSavingsInr / 100000).toFixed(2)}L`);
+    set('floatingCardGain',   `${anom.heatGainKw.toFixed(2)} kW`);
+    set('floatingCardArea',   `${anom.areaM2.toFixed(0)} m²`);
+    set('floatingCardDeltaU', `${anom.deltaU.toFixed(2)} W/m²K`);
+    set('floatingCardCost',   `₹${(anom.annualWasteInr / 100000).toFixed(2)}L`);
+  }
+
+  function showCard(stale: Anomaly) {
+    const anom = findAnomaly(stale.id) ?? stale;
+    fillCard(anom);
     floatingCard?.classList.add('active');
     window.dispatchEvent(new CustomEvent('anomalySelected', { detail: anom }));
   }
@@ -577,8 +585,14 @@
     });
 
     document.getElementById('floatingInspectBtn')?.addEventListener('click', () => {
-      const anom = INITIAL_ANOMALIES.find(a => a.id === activeAnomalyId) || INITIAL_ANOMALIES[0];
+      const anom = findAnomaly(activeAnomalyId) ?? getState().results.anomalies[0];
       window.dispatchEvent(new CustomEvent('openRetrofitModal', { detail: anom }));
+    });
+
+    onEngineUpdate(() => {
+      buildHotspotPins();
+      const anom = findAnomaly(activeAnomalyId);
+      if (anom) fillCard(anom);
     });
 
     window.addEventListener('selectAnomalyFromTable', (e: any) => {

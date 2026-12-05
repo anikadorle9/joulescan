@@ -1,34 +1,71 @@
-import { type Anomaly, INITIAL_ANOMALIES } from '../data/anomalies';
+/**
+ * engine.ts - live physics, finance and retrofit-decision engine for the dashboard.
+ *
+ * This file MIRRORS joulescan_physics.py (repo root). Constants, formulas and
+ * decision rules must stay identical; if you change one side, change the other.
+ *
+ *   dT  = T_surface - T_inside                      (°C)
+ *   dU  = U_measured - U_specified                  (W/m²K)
+ *   Q   = dU × Area × dT / 1000                     (kW)
+ *   kWh = Q × cooling_hours / COP
+ *   Rs  = kWh × tariff,  CO2 = kWh × 0.72 / 1000    (t/yr)
+ *
+ * Retrofit decision (Part C of JOULESCAN_CONTEXT_AND_FIXES.md):
+ *   C3  evaluate every catalog product for the defect's class
+ *   C4  choose the shortest payback among products with lifetime NPV > 0
+ *       (tie-break: higher lifetime NPV); if none, take the shortest payback
+ *       and flag notEconomic
+ *   C5  priority from the chosen product's payback; severity from Q
+ *   C6  building plan: rank by payback, cumulative capex/savings, totals,
+ *       optional budget
+ *
+ * bake_predictions.py parses DEFAULT_BUILDING_PARAMS below: keep it a plain literal.
+ */
+import { ANOMALY_INPUTS, type AnomalyInput } from '../data/anomalies';
+import { RETROFIT_DATABASE, type RetrofitProduct } from '../data/retrofits';
+
+// ── Constants (D0 decisions) ─────────────────────────────────────────────────
+export const GRID_EMISSION_FACTOR = 0.72;   // kg CO2/kWh (CEA)
+export const NPV_SHORT_YEARS = 5;
+export const POST_U_FLOOR_FRACTION = 0.9;   // a retrofit cannot beat 90% of design U
+export const P1_MAX_MONTHS = 12;            // P1 < 12 months
+export const P2_MAX_MONTHS = 24;            // P2 12-24, P3 > 24
+export const SEVERITY_HIGH_MIN_KW = 6;      // High >= 6 kW
+export const SEVERITY_MEDIUM_MIN_KW = 2.5;  // Medium 2.5-6, Low < 2.5
+export const BASE_FACADE_AREA_SQFT = 60000; // hotspot areas are surveyed on a 60,000 sq ft façade
+
+// Unit conversions for catalog prices not quoted per m² (see joulescan_physics.py)
+export const JOINT_M_PER_M2 = 2.3;          // running metres of joint per m² of window
+export const JOINT_M_PER_CARTRIDGE = 12;    // one 600 ml cartridge ≈ 12 m of joint
+export const M2_PER_DOOR_SET = 4;           // one door set ≈ 4 m² of opening
+export const SLAB_EDGE_M_PER_M2 = 3.3;      // slab-edge thermal bridge metres per m²
+
+export const DEFECT_CLASSES = [
+  'Window Seal',
+  'Thermal Bridge',
+  'Air Infiltration',
+  'Insulation Gap',
+  'Glazing Degradation',
+  'Moisture Ingress',
+  'Uninsulated Roof',
+] as const;
+
+export type Priority = 'P1 (<12 mo)' | 'P2 (12-24 mo)' | 'P3 (>24 mo)';
+export type Severity = 'High' | 'Medium' | 'Low';
 
 export interface BuildingParams {
-  facadeAreaSqFt: number; // default 60,000 sq ft
+  facadeAreaSqFt: number;       // scales hotspot areas (base 60,000 sq ft)
   glazingType: string;
-  chillerCop: number;     // default 3.5
-  coolingHours: number;   // default 3,000 hrs/year
-  tInside: number;        // default 23°C (BMS Setpoint)
-  tOutside: number;       // default 42°C (Peak design) or user dynamic
-  deltaT: number;         // default 19°C (tOutside - tInside)
-  electricityTariff: number; // default ₹11.0 / kWh
-  tariffEscalationRate: number; // default 0.11 (11% annually)
-  discountRate: number;   // default 0.08 (8% cost of capital)
-}
-
-export interface EngineResults {
-  anomalies: Anomaly[];
-  totalHeatGainKw: number;
-  totalAnnualKwhLoss: number;
-  totalRetrofitCostInr: number;
-  totalAnnualSavingsInr: number;
-  simplePaybackMonths: number;
-  fiveYearCashFlow: {
-    year: number;
-    cashflow: number;
-    cumulative: number;
-    tariff: number;
-  }[];
-  fiveYearNetSavingsInr: number;
-  fiveYearNpvInr: number;
-  totalCarbonReductionTons: number;
+  chillerCop: number;
+  coolingHours: number;
+  tInside: number;              // BMS setpoint, °C
+  tOutside: number;
+  deltaT: number;               // T_surface - T_inside applied to every hotspot, °C
+  electricityTariff: number;    // Rs/kWh
+  tariffEscalationRate: number; // per year
+  discountRate: number;         // per year
+  accessOverhead: number;       // on material + labour
+  budgetInr: number | null;     // optional plan budget
 }
 
 export const DEFAULT_BUILDING_PARAMS: BuildingParams = {
@@ -40,134 +77,424 @@ export const DEFAULT_BUILDING_PARAMS: BuildingParams = {
   tOutside: 42,
   deltaT: 19,
   electricityTariff: 11.0,
-  tariffEscalationRate: 0.11, // 11%
-  discountRate: 0.08
+  tariffEscalationRate: 0.05,
+  discountRate: 0.08,
+  accessOverhead: 0.25,
+  budgetInr: null
 };
 
-/**
- * Calculates physics-to-rupee impacts based on user baseline inputs and sensitivity toggles
- */
-export function calculateEngine(params: BuildingParams): EngineResults {
-  const effectiveDeltaT = params.deltaT;
-  const scaleFactor = params.facadeAreaSqFt / 60000;
+// ── Core physics ─────────────────────────────────────────────────────────────
+export const heatGainKw = (dU: number, area: number, dT: number) => (dU * area * dT) / 1000;
+export const annualKwh = (qKw: number, hours: number, cop: number) => (qKw * hours) / cop;
+export const co2Tonnes = (kwh: number) => (kwh * GRID_EMISSION_FACTOR) / 1000;
+export const paybackMonths = (capex: number, savings: number) =>
+  savings > 0 ? (capex / savings) * 12 : Infinity;
 
-  // Recalculate each anomaly
-  const calculatedAnomalies = INITIAL_ANOMALIES.map(anom => {
-    // Area scaled if building size changes
-    const currentArea = anom.areaM2 * scaleFactor;
-    
-    // Q = deltaU * area * deltaT (in Watts -> convert to kW)
-    const heatGainKw = (anom.deltaU * currentArea * effectiveDeltaT) / 1000;
-    
-    // Chiller electrical kW = heatGainKw / COP
-    // Annual kWh cooling = (heatGainKw / COP) * coolingHours * seasonal solar factor
-    // For north window: 5.814 kW / 3.5 * 3000 * seasonal load factor ≈ 36,240 kWh
-    const seasonalFactor = anom.facadeOrientation === 'Roof' ? 2.1 :
-                           anom.facadeOrientation === 'West' ? 1.8 :
-                           anom.facadeOrientation === 'South' ? 1.45 :
-                           anom.facadeOrientation === 'North' ? 1.25 : 1.35;
-                           
-    const annualKwhLoss = (heatGainKw / params.chillerCop) * params.coolingHours * seasonalFactor;
-    const annualSavingsInr = annualKwhLoss * params.electricityTariff;
-    const retrofitCost = anom.retrofitCostInr * (0.8 + 0.2 * scaleFactor);
-    const paybackMonths = annualSavingsInr > 0 ? (retrofitCost / annualSavingsInr) * 12 : 0;
-    const carbonTons = (annualKwhLoss * 0.82) / 1000; // 0.82 kg CO2/kWh Indian Grid emission factor
+/** NPV = -capex + Σ_{t=1..years} savings × (1+esc)^(t-1) / (1+disc)^t */
+export function npv(capex: number, savings: number, years: number, esc: number, disc: number): number {
+  let total = -capex;
+  for (let t = 1; t <= years; t++) {
+    total += (savings * Math.pow(1 + esc, t - 1)) / Math.pow(1 + disc, t);
+  }
+  return total;
+}
 
+export function priorityFromPayback(months: number): Priority {
+  if (months < P1_MAX_MONTHS) return 'P1 (<12 mo)';
+  if (months <= P2_MAX_MONTHS) return 'P2 (12-24 mo)';
+  return 'P3 (>24 mo)';
+}
+
+export function severityFromHeatGain(qKw: number): Severity {
+  if (qKw >= SEVERITY_HIGH_MIN_KW) return 'High';
+  if (qKw >= SEVERITY_MEDIUM_MIN_KW) return 'Medium';
+  return 'Low';
+}
+
+// ── Catalog cost per m² of defect ────────────────────────────────────────────
+type PriceUnit = 'm2' | 'm' | 'cartridge' | 'door_set';
+
+function parsePrice(text: string): { value: number; unit: PriceUnit } {
+  const m = text.match(/₹\s*([\d,]+(?:\.\d+)?)\s*\/\s*(.+)/);
+  if (!m) throw new Error(`Cannot parse catalog price: ${text}`);
+  const value = parseFloat(m[1].replace(/,/g, ''));
+  const u = m[2].toLowerCase();
+  let unit: PriceUnit;
+  if (u.includes('m²') || u.includes('m2')) unit = 'm2';
+  else if (u.includes('door')) unit = 'door_set';
+  else if (u.includes('cartridge') || u.includes('sausage') || u.includes('tube')) unit = 'cartridge';
+  else if (u.includes('meter') || u.includes('metre')) unit = 'm';
+  else throw new Error(`Unknown catalog price unit: ${text}`);
+  return { value, unit };
+}
+
+function unitsPerM2(unit: PriceUnit, defectClass: string): number {
+  const linear = defectClass === 'Thermal Bridge' ? SLAB_EDGE_M_PER_M2 : JOINT_M_PER_M2;
+  switch (unit) {
+    case 'm2': return 1;
+    case 'm': return linear;
+    case 'cartridge': return linear / JOINT_M_PER_CARTRIDGE;
+    case 'door_set': return 1 / M2_PER_DOOR_SET;
+  }
+}
+
+/** Material + labour in Rs per m² of defect area (before access overhead). */
+export function productCostPerM2(p: RetrofitProduct): number {
+  const mat = parsePrice(p.materialCostPerUnit);
+  const lab = parsePrice(p.laborCostPerUnit);
+  const cls = p.applicableAnomalyCategory;
+  return mat.value * unitsPerM2(mat.unit, cls) + lab.value * unitsPerM2(lab.unit, cls);
+}
+
+// ── Decision types ───────────────────────────────────────────────────────────
+export interface DefectInput {
+  id: string;
+  defectType: string;
+  areaM2: number;
+  uSpecified: number;
+  uMeasured: number;
+  deltaT: number;
+  coolingHours: number;
+  cop: number;
+  tariff: number;
+}
+
+export interface ProductEvaluation {
+  productId: string;
+  productName: string;
+  brand: string;
+  category: string;
+  costPerM2: number;
+  uPost: number;
+  qSavedKw: number;
+  kwhSaved: number;
+  inrSaved: number;
+  capex: number;
+  paybackMonths: number;   // Infinity if nothing is saved
+  npv5: number;
+  npvLife: number;
+  lifeYears: number;
+  co2SavedT: number;
+  economic: boolean;       // lifetime NPV > 0
+}
+
+export interface Anomaly extends AnomalyInput {
+  // C2: the leak
+  deltaU: number;
+  heatGainKw: number;
+  annualWasteKwh: number;
+  annualWasteInr: number;
+  co2WasteT: number;
+  severity: Severity;
+  // C3-C5: decision
+  chosen: ProductEvaluation;
+  alternatives: ProductEvaluation[];  // all candidates, best first
+  notEconomic: boolean;
+  priority: Priority;
+  planRank: number;
+  inPlan: boolean;
+  // convenience copies of the chosen product's numbers
+  retrofitProductName: string;
+  retrofitBrand: string;
+  retrofitCostInr: number;
+  annualSavingsKwh: number;
+  annualSavingsInr: number;
+  simplePaybackMonths: number;
+  npv5YrInr: number;
+  npvLifeInr: number;
+  carbonReductionTonsPerYear: number;
+}
+
+export interface PlanRow {
+  rank: number;
+  id: string;
+  code: string;
+  defectType: string;
+  product: string;
+  brand: string;
+  capex: number;
+  inrSaved: number;
+  kwhSaved: number;
+  co2SavedT: number;
+  paybackMonths: number;
+  priority: Priority;
+  severity: Severity;
+  notEconomic: boolean;
+  inPlan: boolean;
+  cumulativeCapex: number | null;
+  cumulativeSavings: number | null;
+}
+
+export interface EngineResults {
+  anomalies: Anomaly[];        // anomalies.ts order
+  plan: PlanRow[];             // ranked by payback
+  budgetInr: number | null;
+  inPlanCount: number;
+  outOfPlanCount: number;
+  totalHeatGainKw: number;     // all hotspots
+  totalAnnualWasteKwh: number; // all hotspots, before retrofit
+  totalAnnualWasteInr: number;
+  // plan totals (funded defects only)
+  totalRetrofitCostInr: number;
+  totalAnnualSavingsInr: number;
+  totalAnnualKwhSaved: number;
+  simplePaybackMonths: number; // Infinity if nothing is saved
+  fiveYearNpvInr: number;
+  totalCarbonReductionTons: number;
+  fiveYearCashFlow: {
+    year: number;
+    cashflow: number;      // nominal, escalated
+    cumulative: number;    // nominal
+    discounted: number;    // cumulative discounted (year 5 = 5-yr NPV)
+    tariff: number;
+  }[];
+  fiveYearNetSavingsInr: number; // nominal cumulative after year 5
+  breakevenMonths: number | null; // nominal cumulative crosses zero (with escalation)
+}
+
+// ── C3: evaluate every product ───────────────────────────────────────────────
+export function evaluateProduct(
+  d: DefectInput, p: RetrofitProduct, accessOverhead: number, esc: number, disc: number
+): ProductEvaluation {
+  const uPost = Math.max(POST_U_FLOOR_FRACTION * d.uSpecified, d.uMeasured - p.averageUValueDelta);
+  const qSaved = Math.max(0, heatGainKw(d.uMeasured - uPost, d.areaM2, d.deltaT));
+  const kwhSaved = annualKwh(qSaved, d.coolingHours, d.cop);
+  const inrSaved = kwhSaved * d.tariff;
+  const costPerM2 = productCostPerM2(p);
+  const capex = costPerM2 * d.areaM2 * (1 + accessOverhead);
+  const npvLife = npv(capex, inrSaved, p.expectedLifeYears, esc, disc);
+  return {
+    productId: p.id,
+    productName: p.name,
+    brand: p.brand,
+    category: p.category,
+    costPerM2,
+    uPost,
+    qSavedKw: qSaved,
+    kwhSaved,
+    inrSaved,
+    capex,
+    paybackMonths: paybackMonths(capex, inrSaved),
+    npv5: npv(capex, inrSaved, NPV_SHORT_YEARS, esc, disc),
+    npvLife,
+    lifeYears: p.expectedLifeYears,
+    co2SavedT: co2Tonnes(kwhSaved),
+    economic: npvLife > 0,
+  };
+}
+
+export function evaluateProducts(
+  d: DefectInput, accessOverhead: number, esc: number, disc: number
+): ProductEvaluation[] {
+  if (!(DEFECT_CLASSES as readonly string[]).includes(d.defectType)) {
+    throw new Error(`Unknown defect type "${d.defectType}". Valid types: ${DEFECT_CLASSES.join(', ')}`);
+  }
+  const candidates = RETROFIT_DATABASE.filter(p => p.applicableAnomalyCategory === d.defectType);
+  return candidates
+    .map(p => evaluateProduct(d, p, accessOverhead, esc, disc))
+    .sort((a, b) => (a.paybackMonths - b.paybackMonths) || (b.npvLife - a.npvLife));
+}
+
+// ── C4: choose ───────────────────────────────────────────────────────────────
+export function chooseProduct(ranked: ProductEvaluation[]): { chosen: ProductEvaluation; notEconomic: boolean } {
+  const economic = ranked.filter(e => e.economic);
+  return economic.length > 0
+    ? { chosen: economic[0], notEconomic: false }
+    : { chosen: ranked[0], notEconomic: true };
+}
+
+// ── C6: building plan ────────────────────────────────────────────────────────
+export function buildingPlan(anoms: Anomaly[], budget: number | null): PlanRow[] {
+  const order = [...anoms].sort(
+    (a, b) => (a.chosen.paybackMonths - b.chosen.paybackMonths) || (b.chosen.inrSaved - a.chosen.inrSaved)
+  );
+  let cumCapex = 0;
+  let cumSavings = 0;
+  let exhausted = false;
+  return order.map((a, i) => {
+    let inPlan = true;
+    if (budget !== null && (exhausted || cumCapex + a.chosen.capex > budget)) {
+      inPlan = false;
+      exhausted = true;
+    }
+    if (inPlan) {
+      cumCapex += a.chosen.capex;
+      cumSavings += a.chosen.inrSaved;
+    }
     return {
-      ...anom,
-      areaM2: Math.round(currentArea * 10) / 10,
-      deltaT: effectiveDeltaT,
-      baseHeatGainKw: Math.round(heatGainKw * 1000) / 1000,
-      annualSavingsKwh: Math.round(annualKwhLoss),
-      annualSavingsInr: Math.round(annualSavingsInr),
-      retrofitCostInr: Math.round(retrofitCost),
-      simplePaybackMonths: Math.round(paybackMonths * 10) / 10,
-      carbonReductionTonsPerYear: Math.round(carbonTons * 10) / 10
+      rank: i + 1,
+      id: a.id,
+      code: a.code,
+      defectType: a.category,
+      product: a.chosen.productName,
+      brand: a.chosen.brand,
+      capex: a.chosen.capex,
+      inrSaved: a.chosen.inrSaved,
+      kwhSaved: a.chosen.kwhSaved,
+      co2SavedT: a.chosen.co2SavedT,
+      paybackMonths: a.chosen.paybackMonths,
+      priority: a.priority,
+      severity: a.severity,
+      notEconomic: a.notEconomic,
+      inPlan,
+      cumulativeCapex: inPlan ? cumCapex : null,
+      cumulativeSavings: inPlan ? cumSavings : null,
+    };
+  });
+}
+
+// ── Full engine run ──────────────────────────────────────────────────────────
+export function calculateEngine(params: BuildingParams): EngineResults {
+  const scaleFactor = params.facadeAreaSqFt / BASE_FACADE_AREA_SQFT;
+  const esc = params.tariffEscalationRate;
+  const disc = params.discountRate;
+
+  const anomalies: Anomaly[] = ANOMALY_INPUTS.map(input => {
+    const d: DefectInput = {
+      id: input.id,
+      defectType: input.category,
+      areaM2: input.areaM2 * scaleFactor,
+      uSpecified: input.specifiedU,
+      uMeasured: input.degradedU,
+      deltaT: params.deltaT,
+      coolingHours: params.coolingHours,
+      cop: params.chillerCop,
+      tariff: params.electricityTariff,
+    };
+    // C2
+    const deltaU = d.uMeasured - d.uSpecified;
+    const q = heatGainKw(deltaU, d.areaM2, d.deltaT);
+    const wasteKwh = annualKwh(q, d.coolingHours, d.cop);
+    // C3-C5
+    const ranked = evaluateProducts(d, params.accessOverhead, esc, disc);
+    const { chosen, notEconomic } = chooseProduct(ranked);
+    return {
+      ...input,
+      areaM2: d.areaM2,
+      deltaT: d.deltaT,
+      deltaU,
+      heatGainKw: q,
+      annualWasteKwh: wasteKwh,
+      annualWasteInr: wasteKwh * d.tariff,
+      co2WasteT: co2Tonnes(wasteKwh),
+      severity: severityFromHeatGain(q),
+      chosen,
+      alternatives: ranked,
+      notEconomic,
+      priority: priorityFromPayback(chosen.paybackMonths),
+      planRank: 0,
+      inPlan: true,
+      retrofitProductName: chosen.productName,
+      retrofitBrand: chosen.brand,
+      retrofitCostInr: chosen.capex,
+      annualSavingsKwh: chosen.kwhSaved,
+      annualSavingsInr: chosen.inrSaved,
+      simplePaybackMonths: chosen.paybackMonths,
+      npv5YrInr: chosen.npv5,
+      npvLifeInr: chosen.npvLife,
+      carbonReductionTonsPerYear: chosen.co2SavedT,
     };
   });
 
-  const totalHeatGainKw = calculatedAnomalies.reduce((acc, a) => acc + a.baseHeatGainKw, 0);
-  const totalAnnualKwhLoss = calculatedAnomalies.reduce((acc, a) => acc + a.annualSavingsKwh, 0);
-  const totalRetrofitCostInr = calculatedAnomalies.reduce((acc, a) => acc + a.retrofitCostInr, 0);
-  const totalAnnualSavingsInr = calculatedAnomalies.reduce((acc, a) => acc + a.annualSavingsInr, 0);
-  const totalCarbonReductionTons = calculatedAnomalies.reduce((acc, a) => acc + a.carbonReductionTonsPerYear, 0);
+  const plan = buildingPlan(anomalies, params.budgetInr);
+  for (const row of plan) {
+    const a = anomalies.find(x => x.id === row.id)!;
+    a.planRank = row.rank;
+    a.inPlan = row.inPlan;
+  }
 
-  const simplePaybackMonths = totalAnnualSavingsInr > 0 
-    ? Math.round((totalRetrofitCostInr / totalAnnualSavingsInr) * 12 * 10) / 10 
-    : 0;
+  const funded = plan.filter(r => r.inPlan);
+  const capex = funded.reduce((s, r) => s + r.capex, 0);
+  const savings = funded.reduce((s, r) => s + r.inrSaved, 0);
 
-  // 5-Year Cash Flow Projection with Escalating Tariff
-  const fiveYearCashFlow: EngineResults['fiveYearCashFlow'] = [];
-  let cumulative = -totalRetrofitCostInr;
-  let npv = -totalRetrofitCostInr;
-
-  // Year 0 (Capex Outlay)
-  fiveYearCashFlow.push({
-    year: 0,
-    cashflow: -totalRetrofitCostInr,
-    cumulative: -totalRetrofitCostInr,
-    tariff: params.electricityTariff
-  });
-
-  for (let year = 1; year <= 5; year++) {
-    const tariffThisYear = params.electricityTariff * Math.pow(1 + params.tariffEscalationRate, year - 1);
-    const savingsThisYear = totalAnnualKwhLoss * tariffThisYear;
-    cumulative += savingsThisYear;
-    npv += savingsThisYear / Math.pow(1 + params.discountRate, year);
-
+  // 5-year cash flow on the funded plan (tariff escalates, NPV discounts)
+  const fiveYearCashFlow: EngineResults['fiveYearCashFlow'] = [
+    { year: 0, cashflow: -capex, cumulative: -capex, discounted: -capex, tariff: params.electricityTariff },
+  ];
+  let cumulative = -capex;
+  let discounted = -capex;
+  let breakevenMonths: number | null = capex === 0 ? 0 : null;
+  for (let year = 1; year <= NPV_SHORT_YEARS; year++) {
+    const growth = Math.pow(1 + esc, year - 1);
+    const cash = savings * growth;
+    if (breakevenMonths === null && cumulative + cash >= 0 && cash > 0) {
+      breakevenMonths = (year - 1 + -cumulative / cash) * 12;
+    }
+    cumulative += cash;
+    discounted += cash / Math.pow(1 + disc, year);
     fiveYearCashFlow.push({
       year,
-      cashflow: Math.round(savingsThisYear),
-      cumulative: Math.round(cumulative),
-      tariff: Math.round(tariffThisYear * 100) / 100
+      cashflow: cash,
+      cumulative,
+      discounted,
+      tariff: params.electricityTariff * growth,
     });
   }
 
   return {
-    anomalies: calculatedAnomalies,
-    totalHeatGainKw: Math.round(totalHeatGainKw * 100) / 100,
-    totalAnnualKwhLoss: Math.round(totalAnnualKwhLoss),
-    totalRetrofitCostInr: Math.round(totalRetrofitCostInr),
-    totalAnnualSavingsInr: Math.round(totalAnnualSavingsInr),
-    simplePaybackMonths,
+    anomalies,
+    plan,
+    budgetInr: params.budgetInr,
+    inPlanCount: funded.length,
+    outOfPlanCount: plan.length - funded.length,
+    totalHeatGainKw: anomalies.reduce((s, a) => s + a.heatGainKw, 0),
+    totalAnnualWasteKwh: anomalies.reduce((s, a) => s + a.annualWasteKwh, 0),
+    totalAnnualWasteInr: anomalies.reduce((s, a) => s + a.annualWasteInr, 0),
+    totalRetrofitCostInr: capex,
+    totalAnnualSavingsInr: savings,
+    totalAnnualKwhSaved: funded.reduce((s, r) => s + r.kwhSaved, 0),
+    simplePaybackMonths: paybackMonths(capex, savings),
+    fiveYearNpvInr: npv(capex, savings, NPV_SHORT_YEARS, esc, disc),
+    totalCarbonReductionTons: funded.reduce((s, r) => s + r.co2SavedT, 0),
     fiveYearCashFlow,
-    fiveYearNetSavingsInr: Math.round(cumulative),
-    fiveYearNpvInr: Math.round(npv),
-    totalCarbonReductionTons: Math.round(totalCarbonReductionTons * 10) / 10
+    fiveYearNetSavingsInr: cumulative,
+    breakevenMonths,
   };
 }
 
-/**
- * Format currency in Indian Lakhs / Crores
- */
+/** Results at the default building parameters (used for server-rendered fallbacks). */
+export const INITIAL_RESULTS: EngineResults = calculateEngine(DEFAULT_BUILDING_PARAMS);
+export const INITIAL_ANOMALIES: Anomaly[] = INITIAL_RESULTS.anomalies;
+
+// ── Formatting helpers ───────────────────────────────────────────────────────
+/** Format currency in Indian Lakhs / Crores */
 export function formatInr(val: number): string {
-  if (Math.abs(val) >= 10000000) {
-    return `₹${(val / 10000000).toFixed(2)} Cr`;
-  }
-  if (Math.abs(val) >= 100000) {
-    return `₹${(val / 100000).toFixed(1)}L`;
-  }
-  return `₹${val.toLocaleString('en-IN')}`;
+  if (!isFinite(val)) return '—';
+  const sign = val < 0 ? '-' : '';
+  const abs = Math.abs(val);
+  if (abs >= 10000000) return `${sign}₹${(abs / 10000000).toFixed(2)} Cr`;
+  if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(2)}L`;
+  return `${sign}₹${Math.round(abs).toLocaleString('en-IN')}`;
 }
+
+export function formatMonths(m: number): string {
+  return isFinite(m) ? m.toFixed(1) : '∞';
+}
+
+export const lakhs = (v: number, digits = 1) => (v / 100000).toFixed(digits);
+
+// ── Exporters ────────────────────────────────────────────────────────────────
+const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
  * Clean Data Exporter for Python
  */
 export function generatePythonScript(params: BuildingParams, anomalies: Anomaly[]): string {
   return `# JouleScan Layer 2 Retrofit Intelligence Engine
-# Auto-generated clean simulation data for Python (pandas/numpy/scipy)
+# Exported dashboard state. Numbers follow joulescan_physics.py (rule-based).
 import pandas as pd
-import numpy as np
 
 building_specs = {
     "facade_area_sqft": ${params.facadeAreaSqFt},
-    "glazing_type": "${params.glazingType}",
     "chiller_cop": ${params.chillerCop},
     "cooling_hours_annual": ${params.coolingHours},
     "t_inside_setpoint_c": ${params.tInside},
     "delta_t_c": ${params.deltaT},
     "tariff_inr_per_kwh": ${params.electricityTariff},
-    "tariff_escalation_rate": ${params.tariffEscalationRate}
+    "tariff_escalation_rate": ${params.tariffEscalationRate},
+    "discount_rate": ${params.discountRate},
+    "access_overhead": ${params.accessOverhead},
+    "grid_emission_factor_kg_per_kwh": ${GRID_EMISSION_FACTOR}
 }
 
 anomalies_data = [
@@ -176,32 +503,31 @@ ${anomalies.map(a => `    {
         "category": "${a.category}",
         "orientation": "${a.facadeOrientation}",
         "floor": "${a.floorLevel}",
-        "lat": ${a.gps.lat},
-        "lng": ${a.gps.lng},
-        "area_m2": ${a.areaM2},
+        "area_m2": ${r2(a.areaM2)},
         "u_spec": ${a.specifiedU},
-        "u_degraded": ${a.degradedU},
-        "delta_u": ${a.deltaU},
+        "u_measured": ${a.degradedU},
+        "delta_u": ${r2(a.deltaU)},
         "delta_t": ${a.deltaT},
-        "heat_gain_kw": ${a.baseHeatGainKw},
-        "retrofit_product": "${a.retrofitProductName}",
-        "retrofit_cost_inr": ${a.retrofitCostInr},
-        "annual_savings_inr": ${a.annualSavingsInr},
-        "payback_months": ${a.simplePaybackMonths}
+        "heat_gain_kw": ${r2(a.heatGainKw)},
+        "severity": "${a.severity}",
+        "retrofit_product": ${JSON.stringify(a.retrofitProductName)},
+        "retrofit_cost_inr": ${Math.round(a.retrofitCostInr)},
+        "annual_savings_inr": ${Math.round(a.annualSavingsInr)},
+        "payback_months": ${isFinite(a.simplePaybackMonths) ? r2(a.simplePaybackMonths) : 'float("inf")'},
+        "priority": "${a.priority}",
+        "plan_rank": ${a.planRank}
     }`).join(',\n')}
 ]
 
-df = pd.DataFrame(anomalies_data)
-print("--- JOULESCAN ANOMALY SUMMARY ---")
-print(df[["id", "category", "area_m2", "heat_gain_kw", "retrofit_cost_inr", "annual_savings_inr", "payback_months"]])
+df = pd.DataFrame(anomalies_data).sort_values("plan_rank")
+print("--- JOULESCAN RETROFIT PLAN ---")
+print(df[["plan_rank", "id", "category", "heat_gain_kw", "retrofit_cost_inr", "annual_savings_inr", "payback_months", "priority"]])
 
 total_capex = df["retrofit_cost_inr"].sum()
 total_savings_y1 = df["annual_savings_inr"].sum()
-simple_payback = (total_capex / total_savings_y1) * 12
-
-print(f"\\nTotal Retrofit Cost: ₹{total_capex:,.2f}")
-print(f"Annual Energy Savings: ₹{total_savings_y1:,.2f}")
-print(f"Simple Payback Period: {simple_payback:.1f} months")
+print(f"\\nTotal Retrofit Cost: ₹{total_capex:,.0f}")
+print(f"Annual Energy Savings: ₹{total_savings_y1:,.0f}")
+print(f"Simple Payback Period: {total_capex / total_savings_y1 * 12:.1f} months")
 `;
 }
 
@@ -209,60 +535,41 @@ print(f"Simple Payback Period: {simple_payback:.1f} months")
  * Clean Data Exporter for GNU Octave / MATLAB
  */
 export function generateOctaveScript(params: BuildingParams, anomalies: Anomaly[]): string {
-  const areas = anomalies.map(a => a.areaM2).join('; ');
-  const deltaUs = anomalies.map(a => a.deltaU).join('; ');
-  const capex = anomalies.map(a => a.retrofitCostInr).join('; ');
-  const deltaT = params.deltaT;
-  const cop = params.chillerCop;
-  const hours = params.coolingHours;
-  const tariff = params.electricityTariff;
+  const areas = anomalies.map(a => r2(a.areaM2)).join('; ');
+  const deltaUs = anomalies.map(a => r2(a.deltaU)).join('; ');
+  const deltaUsaved = anomalies.map(a => r2(a.degradedU - a.chosen.uPost)).join('; ');
+  const capex = anomalies.map(a => Math.round(a.retrofitCostInr)).join('; ');
 
   return `% JouleScan Layer 2 Retrofit Intelligence Engine
-% Vectorized Simulation Script for GNU Octave / MATLAB
+% Exported dashboard state. Numbers follow joulescan_physics.py (rule-based).
 clear; clc;
 
-% Baseline Building Parameters
-A_facade_sqft = ${params.facadeAreaSqFt};
-COP_chiller = ${cop};
-cooling_hours = ${hours};
-delta_T = ${deltaT};
-tariff_base = ${tariff};
+COP_chiller = ${params.chillerCop};
+cooling_hours = ${params.coolingHours};
+delta_T = ${params.deltaT};
+tariff_base = ${params.electricityTariff};
 escalation_rate = ${params.tariffEscalationRate};
+discount_rate = ${params.discountRate};
 
-% Anomaly Vectors: [ANOM-01 to ANOM-08]
-% Areas in m^2
-A = [${areas}];
+% Hotspot vectors [${anomalies.map(a => a.id).join(', ')}]
+A = [${areas}];              % m^2
+delta_U = [${deltaUs}];      % W/m^2K, measured - specified
+delta_U_saved = [${deltaUsaved}]; % W/m^2K, measured - post-retrofit (chosen product)
+Capex = [${capex}];          % INR, chosen product incl. access overhead
 
-% Degraded U-value Delta (W/m^2*K)
-delta_U = [${deltaUs}];
-
-% Capex per retrofit in INR
-Capex = [${capex}];
-
-% Core Physics Formula: Q = delta_U .* A .* delta_T (Watts -> kW)
 Q_kw = (delta_U .* A .* delta_T) ./ 1000;
+Q_saved_kw = (delta_U_saved .* A .* delta_T) ./ 1000;
+Annual_kWh_saved = (Q_saved_kw ./ COP_chiller) * cooling_hours;
 
-% Display North Window worked calculation (Hotspot 1)
-fprintf('Hotspot 1 (North Window): Area=%.1f m2, delta_U=%.2f, delta_T=%.1f C\\n', A(1), delta_U(1), delta_T);
-fprintf('Hotspot 1 Heat Gain Q = %.3f kW\\n\\n', Q_kw(1));
-
-% Total Thermal Heat Gain (kW)
-Total_Q_kw = sum(Q_kw);
-
-% 5-Year Cash Flow Matrix Calculation
 Years = 1:5;
-Tariffs = tariff_base * (1 + escalation_rate).^(Years - 1);
-Annual_kWh = (Q_kw ./ COP_chiller) * cooling_hours;
-Total_Annual_kWh = sum(Annual_kWh);
-
-Yearly_Savings = Total_Annual_kWh * Tariffs;
+Savings = sum(Annual_kWh_saved) * tariff_base * (1 + escalation_rate).^(Years - 1);
 Total_Capex = sum(Capex);
-Cumulative_Cashflow = cumsum(Yearly_Savings) - Total_Capex;
+NPV5 = -Total_Capex + sum(Savings ./ (1 + discount_rate).^Years);
 
-fprintf('=== JOULESCAN OCTAVE RESULTS ===\\n');
+fprintf('Total envelope heat gain: %.2f kW\\n', sum(Q_kw));
 fprintf('Total Retrofit Capex: INR %.2f Lakhs\\n', Total_Capex / 1e5);
-fprintf('Year 1 Energy Savings: INR %.2f Lakhs\\n', Yearly_Savings(1) / 1e5);
-fprintf('Simple Payback Period: %.1f Months\\n', (Total_Capex / Yearly_Savings(1)) * 12);
-fprintf('5-Year Net Savings:    INR %.2f Lakhs\\n', Cumulative_Cashflow(end) / 1e5);
+fprintf('Year 1 Savings: INR %.2f Lakhs\\n', Savings(1) / 1e5);
+fprintf('Simple Payback: %.1f Months\\n', (Total_Capex / Savings(1)) * 12);
+fprintf('5-Year NPV: INR %.2f Lakhs\\n', NPV5 / 1e5);
 `;
 }

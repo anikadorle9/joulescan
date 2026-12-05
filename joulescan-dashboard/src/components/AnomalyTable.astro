@@ -1,26 +1,31 @@
 ---
-// AnomalyTable.astro - Simulated ML Anomaly Classification & Physics Calculations
-import { INITIAL_ANOMALIES } from '../data/anomalies';
+// AnomalyTable.astro - Hotspots with physics loss and the ROI-chosen retrofit,
+// sorted by retrofit-plan rank. Rows come from utils/render.ts (same HTML on
+// the server and in the browser).
+import { INITIAL_RESULTS as R } from '../utils/engine';
+import { anomalyRowsHtml } from '../utils/render';
+const north = R.anomalies.find(a => a.id === 'ANOM-01')!;
+const count = (s: string) => R.anomalies.filter(a => a.severity === s).length;
+const fmt = (v: number) => Math.round(v).toLocaleString('en-IN');
 ---
 <section class="anomalies-section card-mobbin">
   <div class="table-header">
     <div class="header-left">
       <div class="title-with-badge">
-        <h3>AI Radiometric Anomaly Classification & Physics Loss</h3>
+        <h3>Thermal Anomalies, Physics Loss &amp; ROI-Ranked Retrofit</h3>
         <span class="badge-pill badge-accent">8 HOTSPOTS · 7 DEFECT CLASSES</span>
       </div>
       <p class="text-muted">
-        Core physics calculation <code class="formula-chip text-mono">Q = ΔU × A × ΔT</code> converts degraded U-values into quantified thermal load and annual Rupee cost.
+        <code class="formula-chip text-mono">Q = ΔU × A × ΔT</code> gives the leak; every catalog product for the defect class is priced and the shortest payback with positive lifetime NPV is chosen. Severity is by heat gain (High ≥ 6 kW, Medium 2.5–6, Low &lt; 2.5); priority is by payback (P1 &lt; 12, P2 12–24, P3 &gt; 24 months).
       </p>
     </div>
 
     <!-- Severity Filter Segmented Control -->
     <div class="segmented-control" id="severityFilter">
-      <button class="segment-item active" data-filter="all">All (8)</button>
-      <button class="segment-item" data-filter="Critical">Critical (4)</button>
-      <button class="segment-item" data-filter="High">High (2)</button>
-      <button class="segment-item" data-filter="Medium">Medium (1)</button>
-      <button class="segment-item" data-filter="Low">Low (1)</button>
+      <button class="segment-item active" data-filter="all">All (<span id="cntAll">{R.anomalies.length}</span>)</button>
+      <button class="segment-item" data-filter="High">High (<span id="cntHigh">{count('High')}</span>)</button>
+      <button class="segment-item" data-filter="Medium">Medium (<span id="cntMedium">{count('Medium')}</span>)</button>
+      <button class="segment-item" data-filter="Low">Low (<span id="cntLow">{count('Low')}</span>)</button>
     </div>
   </div>
 
@@ -34,10 +39,11 @@ import { INITIAL_ANOMALIES } from '../data/anomalies';
       </svg>
     </div>
     <div class="formula-content">
-      <strong>Worked Physics Engine Benchmark (Hotspot 1 — North Window Seal):</strong>
-      <span class="text-mono">
-        Area (A) = 180 m² · ΔT = 19°C · U_spec = 2.8 W/m²·K · U_degraded = 4.5 W/m²·K · ΔU = 1.7 W/m²·K  
-        ➔ <strong style="color: #0066ff;">Q = 1.7 × 180 × 19 = 5,814 W = 5.81 kW Excess Heat Gain</strong> (₹3.98L / yr waste)
+      <strong>Worked example (Hotspot 1, North window seal):</strong>
+      <span class="text-mono" id="workedExample">
+        A = {north.areaM2.toFixed(0)} m² · ΔT = {north.deltaT}°C · U_spec = {north.specifiedU} · U_meas = {north.degradedU} · ΔU = {north.deltaU.toFixed(1)} W/m²·K
+        ➔ Q = {north.heatGainKw.toFixed(3)} kW ➔ {fmt(north.annualWasteKwh)} kWh/yr ➔ ₹{fmt(north.annualWasteInr)}/yr wasted.
+        Best fix: {north.chosen.productName}, capex ₹{fmt(north.chosen.capex)}, saves ₹{fmt(north.chosen.inrSaved)}/yr ➔ payback {north.chosen.paybackMonths.toFixed(1)} months.
       </span>
     </div>
   </div>
@@ -47,81 +53,22 @@ import { INITIAL_ANOMALIES } from '../data/anomalies';
     <table class="mobbin-table" id="anomaliesTable">
       <thead>
         <tr>
-          <th>Code / Hotspot</th>
-          <th>Defect Category</th>
-          <th>Location / GPS</th>
+          <th>Plan #</th>
+          <th>Hotspot</th>
+          <th>Defect Class</th>
           <th>Area (A)</th>
-          <th>U_spec ➔ U_deg</th>
+          <th>U_spec ➔ U_meas</th>
           <th>Heat Gain (Q)</th>
-          <th>Annual Rupee Loss</th>
-          <th>Matched Indian Retrofit</th>
+          <th>Severity</th>
+          <th>Annual Loss</th>
+          <th>Chosen Retrofit (min payback)</th>
+          <th>Capex</th>
           <th>Payback</th>
+          <th>Priority</th>
           <th>Action</th>
         </tr>
       </thead>
-      <tbody id="anomaliesTbody">
-        {INITIAL_ANOMALIES.map((anom) => (
-          <tr class={`anomaly-row severity-${anom.severity}`} data-id={anom.id} data-severity={anom.severity}>
-            <td>
-              <div class="code-cell">
-                <span class={`severity-indicator severity-${anom.severity.toLowerCase()}`}></span>
-                <div>
-                  <strong class="text-mono">{anom.code}</strong>
-                  <span class="score-badge text-mono">{anom.severityScore}/100</span>
-                </div>
-              </div>
-            </td>
-            <td>
-              <span class={`badge-pill badge-${anom.severity.toLowerCase()}`}>
-                {anom.category}
-              </span>
-            </td>
-            <td>
-              <div class="loc-cell">
-                <strong>{anom.facadeOrientation} ({anom.floorLevel})</strong>
-                <span class="text-faint text-mono">{anom.gps.lat.toFixed(4)}°N, {anom.gps.lng.toFixed(4)}°E</span>
-              </div>
-            </td>
-            <td>
-              <span class="text-mono" id={`area-${anom.id}`}>{anom.areaM2} m²</span>
-            </td>
-            <td>
-              <div class="u-value-cell text-mono">
-                <span class="u-spec">{anom.specifiedU}</span>
-                <span class="u-arrow">➔</span>
-                <span class="u-deg">{anom.degradedU}</span>
-                <span class="delta-u text-muted">(Δ {anom.deltaU})</span>
-              </div>
-            </td>
-            <td>
-              <strong class="text-mono heat-gain-val" id={`heatgain-${anom.id}`} style="color: #ff3b30;">
-                {anom.baseHeatGainKw} kW
-              </strong>
-            </td>
-            <td>
-              <strong class="text-mono annual-loss-val" id={`annloss-${anom.id}`}>
-                ₹{(anom.annualSavingsInr / 100000).toFixed(2)}L
-              </strong>
-            </td>
-            <td>
-              <div class="retrofit-cell">
-                <span class="retrofit-name">{anom.retrofitProductName}</span>
-                <span class="retrofit-brand text-muted">{anom.retrofitBrand}</span>
-              </div>
-            </td>
-            <td>
-              <span class="text-mono payback-badge" id={`payback-${anom.id}`}>
-                {anom.simplePaybackMonths} mo
-              </span>
-            </td>
-            <td>
-              <button class="btn-pill-soft btn-inspect" data-id={anom.id}>
-                Inspect ↗
-              </button>
-            </td>
-          </tr>
-        ))}
-      </tbody>
+      <tbody id="anomaliesTbody" set:html={anomalyRowsHtml(R)}></tbody>
     </table>
   </div>
 </section>
@@ -249,65 +196,69 @@ import { INITIAL_ANOMALIES } from '../data/anomalies';
 </style>
 
 <script>
-  import { INITIAL_ANOMALIES } from '../data/anomalies';
+  import { onEngineUpdate, findAnomaly } from '../utils/state';
+  import { anomalyRowsHtml } from '../utils/render';
+
+  const tbody = document.getElementById('anomaliesTbody');
+  let currentFilter = 'all';
+  let selectedId: string | null = null;
+  const set = (id: string, val: string) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  const fmt = (v: number) => Math.round(v).toLocaleString('en-IN');
+
+  function applyFilter() {
+    tbody?.querySelectorAll<HTMLElement>('.anomaly-row').forEach(row => {
+      const sev = row.getAttribute('data-severity');
+      row.style.display = currentFilter === 'all' || sev === currentFilter ? '' : 'none';
+      row.classList.toggle('selected-row', row.getAttribute('data-id') === selectedId);
+    });
+  }
+
+  onEngineUpdate(({ results: r }) => {
+    if (tbody) tbody.innerHTML = anomalyRowsHtml(r);
+    for (const s of ['High', 'Medium', 'Low']) set(`cnt${s}`, String(r.anomalies.filter(a => a.severity === s).length));
+    const n = r.anomalies.find(a => a.id === 'ANOM-01');
+    if (n) {
+      set('workedExample',
+        `A = ${n.areaM2.toFixed(0)} m² · ΔT = ${n.deltaT}°C · U_spec = ${n.specifiedU} · U_meas = ${n.degradedU} · ΔU = ${n.deltaU.toFixed(1)} W/m²·K ` +
+        `➔ Q = ${n.heatGainKw.toFixed(3)} kW ➔ ${fmt(n.annualWasteKwh)} kWh/yr ➔ ₹${fmt(n.annualWasteInr)}/yr wasted. ` +
+        `Best fix: ${n.chosen.productName}, capex ₹${fmt(n.chosen.capex)}, saves ₹${fmt(n.chosen.inrSaved)}/yr ➔ payback ${isFinite(n.chosen.paybackMonths) ? n.chosen.paybackMonths.toFixed(1) : '∞'} months.`);
+    }
+    applyFilter();
+  });
 
   // Severity filtering
   const filterButtons = document.querySelectorAll('#severityFilter button');
-  const rows = document.querySelectorAll('.anomaly-row');
-
   filterButtons.forEach(btn => {
     btn.addEventListener('click', (e) => {
       filterButtons.forEach(b => b.classList.remove('active'));
       (e.currentTarget as HTMLElement).classList.add('active');
-      const filter = (e.currentTarget as HTMLElement).getAttribute('data-filter');
-
-      rows.forEach(row => {
-        const severity = row.getAttribute('data-severity');
-        if (filter === 'all' || severity === filter) {
-          (row as HTMLElement).style.display = '';
-        } else {
-          (row as HTMLElement).style.display = 'none';
-        }
-      });
+      currentFilter = (e.currentTarget as HTMLElement).getAttribute('data-filter') || 'all';
+      applyFilter();
     });
   });
 
-  // Inspect button clicks
-  document.querySelectorAll('.btn-inspect').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const id = (e.currentTarget as HTMLElement).getAttribute('data-id');
-      const anom = INITIAL_ANOMALIES.find(a => a.id === id);
-      if (anom) {
-        window.dispatchEvent(new CustomEvent('openRetrofitModal', { detail: anom }));
-      }
-    });
+  // Delegated clicks: inspect button and row selection (rows are re-rendered on every update)
+  tbody?.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    const btn = target.closest('.btn-inspect');
+    const row = target.closest('.anomaly-row');
+    const id = (btn || row)?.getAttribute('data-id');
+    if (!id) return;
+    const anom = findAnomaly(id);
+    if (!anom) return;
+    if (btn) {
+      window.dispatchEvent(new CustomEvent('openRetrofitModal', { detail: anom }));
+      return;
+    }
+    selectedId = id;
+    applyFilter();
+    window.dispatchEvent(new CustomEvent('selectAnomalyFromTable', { detail: anom }));
   });
 
-  // Row selection to sync with 3D view
-  rows.forEach(row => {
-    row.addEventListener('click', () => {
-      rows.forEach(r => r.classList.remove('selected-row'));
-      row.classList.add('selected-row');
-
-      const id = row.getAttribute('data-id');
-      const anom = INITIAL_ANOMALIES.find(a => a.id === id);
-      if (anom) {
-        window.dispatchEvent(new CustomEvent('selectAnomalyFromTable', { detail: anom }));
-      }
-    });
-  });
-
-  // Listen for 3D selection to highlight row
+  // 3D selection highlights the row
   window.addEventListener('anomalySelected', (e: any) => {
-    const anom = e.detail;
-    rows.forEach(r => {
-      if (r.getAttribute('data-id') === anom.id) {
-        r.classList.add('selected-row');
-        r.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      } else {
-        r.classList.remove('selected-row');
-      }
-    });
+    selectedId = e.detail.id;
+    applyFilter();
+    tbody?.querySelector(`[data-id="${selectedId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
 </script>

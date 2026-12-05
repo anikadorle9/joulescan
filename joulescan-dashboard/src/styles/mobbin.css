@@ -466,3 +466,31 @@ p {
     padding: 0 16px;
   }
 }
+
+/* ── Table rows rendered by utils/render.ts (server + client) ───────────── */
+.js-sub { display: block; font-size: 11px; }
+.js-code-cell { display: flex; align-items: center; gap: 8px; }
+.js-sev-bar { width: 6px; height: 24px; border-radius: 3px; flex-shrink: 0; }
+.js-sev-bar-high { background-color: #ef4444; }
+.js-sev-bar-medium { background-color: #f97316; }
+.js-sev-bar-low { background-color: #0ea5e9; }
+.js-sev-high { background: #fee2e2; color: #b91c1c; }
+.js-sev-medium { background: #ffedd5; color: #c2410c; }
+.js-sev-low { background: #e0f2fe; color: #0369a1; }
+.js-prio-p1 { background: #dcfce7; color: #15803d; }
+.js-prio-p2 { background: #fef9c3; color: #a16207; }
+.js-prio-p3 { background: #f1f5f9; color: #475569; }
+.js-defect { font-size: 12px; font-weight: 600; }
+.js-u-cell { font-size: 12px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.js-u-spec { color: #10b981; }
+.js-u-deg { color: #ef4444; font-weight: 600; }
+.js-heat { color: #ff3b30; }
+.js-product-cell { display: flex; flex-direction: column; max-width: 240px; }
+.js-product-name { display: block; font-size: 12px; font-weight: 500; color: var(--color-ink); max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.js-payback { font-size: 12px; font-weight: 600; color: #0f172a; }
+.js-not-economic { display: block; margin-top: 4px; font-size: 10px; font-weight: 600; color: #b91c1c; text-transform: uppercase; letter-spacing: 0.04em; }
+.js-out-of-plan td { opacity: 0.5; }
+.js-in { font-size: 11px; font-weight: 600; color: #15803d; }
+.js-out { font-size: 11px; font-weight: 600; color: #b91c1c; }
+.js-total-row td { background: var(--color-canvas-soft); border-top: 2px solid var(--color-hairline); }
+tr.selected-row td { background-color: #f0f7ff !important; }
